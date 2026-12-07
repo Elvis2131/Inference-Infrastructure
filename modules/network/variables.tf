@@ -109,6 +109,22 @@ variable "availability_zones" {
   }
 }
 
+variable "allowed_availability_zone_suffixes" {
+  description = "Zone-name suffixes (e.g. \"a\" for us-east-1a) eligible for automatic AZ selection when availability_zones is empty. Pins the zone set so newly launched AZs are never picked up implicitly."
+  type        = list(string)
+  default     = ["a", "b", "c", "d", "e", "f"]
+  nullable    = false
+
+  validation {
+    condition = (
+      length(var.allowed_availability_zone_suffixes) > 0 &&
+      length(toset(var.allowed_availability_zone_suffixes)) == length(var.allowed_availability_zone_suffixes) &&
+      alltrue([for s in var.allowed_availability_zone_suffixes : can(regex("^[a-z]$", s))])
+    )
+    error_message = "allowed_availability_zone_suffixes must be a non-empty list of distinct single lowercase letters."
+  }
+}
+
 variable "vpc_cidr" {
   description = "Optional explicit IPv4 CIDR block for the VPC. Derived automatically from estimated_resources when null."
   type        = string
