@@ -1,0 +1,14 @@
+aws_region           = "us-east-1"
+project              = "inference-dev"
+environment          = "dev"
+estimated_resources  = 200
+public_subnet_count  = 2
+private_subnet_count = 2
+enable_default_vpc_endpoints = true
+vpc_endpoints                = []
+single_nat_gateway   = true
+
+additional_tags = [
+  { Owner = "ml-platform" },
+  { CostCenter = "ai-inference" }
+]
