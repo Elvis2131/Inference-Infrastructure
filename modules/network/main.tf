@@ -79,6 +79,17 @@ resource "aws_vpc" "this" {
   }
 }
 
+resource "aws_default_security_group" "default" {
+  vpc_id = aws_vpc.this.id
+
+  tags = merge(
+    local.default_tags,
+    {
+      Name = "${var.project}-default-sg-restricted"
+    }
+  )
+}
+
 resource "aws_internet_gateway" "this" {
   vpc_id = aws_vpc.this.id
 

@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-validate:
+    name: Format, Lint & Validate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.15.8"
+          terraform_wrapper: false
+
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive
+
+      - name: Setup TFLint
+        uses: terraform-linters/setup-tflint@v6
+        with:
+          tflint_version: v0.47.0
+
+      - name: Run TFLint
+        run: |
+          tflint --chdir=modules/network --config="$GITHUB_WORKSPACE/.tflint.hcl"
+          tflint --chdir=environments/dev --config="$GITHUB_WORKSPACE/.tflint.hcl"
+
+      - name: Initialize and validate Terraform
+        run: |
+          terraform -chdir=modules/network init -backend=false
+          terraform -chdir=modules/network validate
+          terraform -chdir=environments/dev init -backend=false
+          terraform -chdir=environments/dev validate
+
+      - name: Verify module docs are up to date
+        uses: terraform-docs/gh-actions@v1
+        with:
+          working-dir: modules/network
+          output-file: README.md
+          output-method: inject
+          fail-on-diff: "true"
+
+  unit-and-bdd-tests:
+    name: Unit & BDD Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.15.8"
+          terraform_wrapper: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Initialize network module
+        run: terraform -chdir=modules/network init -backend=false
+
+      - name: Run Terraform unit tests
+        run: terraform -chdir=modules/network test
+
+      - name: Run BDD tests
+        run: python3 modules/network/tests/bdd/run_bdd.py
+
+  security:
+    name: Security Scans
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Trivy IaC misconfiguration and secret scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: misconfig,secret
+          severity: MEDIUM,HIGH,CRITICAL
+          exit-code: "1"
+
+      - name: Checkov IaC policy scan
+        uses: bridgecrewio/checkov-action@v12.3143.0
+        with:
+          directory: .
+          config_file: .checkov.yml
+          soft_fail: false

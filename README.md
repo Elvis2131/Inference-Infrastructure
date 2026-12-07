@@ -38,12 +38,15 @@ Modular Terraform repository for deploying AI/ML inference workloads on Amazon E
 2. Add the module path to `MODULES` in `Makefile`.
 3. Wire the module into the target environment under `environments/<env>/`.
 
-## Verification
+## Verification & CI
+
+GitHub Actions CI ([.github/workflows/ci.yml](.github/workflows/ci.yml) and [.github/workflows/security-schedule.yml](.github/workflows/security-schedule.yml)) runs formatting, TFLint, `terraform validate`, `terraform-docs` drift detection, native Terraform unit tests, BDD tests, Trivy IaC/secret scanning, and Checkov policy checks.
 
 ```sh
 make fmt-check
 make validate
 make lint
+make security
 make test-unit
 make test-bdd
 ```

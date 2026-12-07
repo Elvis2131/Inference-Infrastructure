@@ -1,0 +1,7 @@
+framework:
+  - terraform
+compact: true
+quiet: true
+skip-check:
+  - CKV2_AWS_5   # Security group is attached to aws_vpc_endpoint.interface, not EC2 instances
+  - CKV2_AWS_11  # VPC Flow Logs are managed by the observability/logging stack

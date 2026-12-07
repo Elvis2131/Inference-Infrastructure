@@ -1,4 +1,4 @@
-.PHONY: fmt validate lint docs test-unit test-bdd test
+.PHONY: fmt fmt-check validate lint docs security test-unit test-bdd test
 
 MODULES := modules/network
 
@@ -23,6 +23,10 @@ docs:
 		terraform-docs markdown table --output-file README.md --output-mode inject $$m || exit 1; \
 	done
 
+security:
+	trivy fs --scanners misconfig,secret --severity MEDIUM,HIGH,CRITICAL --exit-code 1 .
+	checkov -d . --config-file .checkov.yml
+
 test-unit:
 	@for m in $(MODULES); do \
 		terraform -chdir=$$m test || exit 1; \
@@ -31,4 +35,4 @@ test-unit:
 test-bdd:
 	python3 modules/network/tests/bdd/run_bdd.py
 
-test: fmt-check validate lint test-unit test-bdd
+test: fmt-check validate lint security test-unit test-bdd

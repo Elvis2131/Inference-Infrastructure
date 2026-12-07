@@ -28,6 +28,11 @@ run "default_friendly_configuration" {
   }
 
   assert {
+    condition     = aws_default_security_group.default.tags["Name"] == "inference-default-sg-restricted"
+    error_message = "Default VPC security group must be managed and tagged as restricted."
+  }
+
+  assert {
     condition     = aws_vpc.this.tags["Project"] == "inference" && aws_vpc.this.tags["ManagedBy"] == "terraform" && aws_vpc.this.tags["Module"] == "network"
     error_message = "VPC must carry default central tags."
   }
@@ -167,6 +172,11 @@ run "custom_subnet_counts_and_endpoints_apply" {
   assert {
     condition     = aws_vpc.this.tags["Owner"] == "ml-platform" && aws_vpc.this.tags["CostCenter"] == "ai-101" && output.default_tags["Project"] == "inference-scale"
     error_message = "additional_tags list must append to central default tags."
+  }
+
+  assert {
+    condition     = length(aws_default_security_group.default.ingress) == 0 && length(aws_default_security_group.default.egress) == 0
+    error_message = "Default VPC security group must restrict all ingress and egress traffic."
   }
 }
 
