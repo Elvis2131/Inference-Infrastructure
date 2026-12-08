@@ -167,6 +167,7 @@ variable "eks_node_groups" {
     desired       = number
     disk_size_gb  = optional(number)
     labels        = optional(map(string), {})
+    per_az        = optional(bool, false)
     schedule = optional(object({
       timezone   = string
       scale_up   = object({ cron = string, desired = number })
@@ -185,8 +186,9 @@ variable "eks_node_groups" {
       type          = "gpu"
       size          = "small"
       capacity_type = "SPOT"
+      per_az        = true
       min           = 0
-      max           = 2
+      max           = 1
       desired       = 0
       schedule = {
         timezone   = "Europe/Stockholm"
@@ -237,4 +239,40 @@ variable "eks_enable_network_observability" {
   description = "Enable EKS Container Network Observability (Network Flow Monitor agent, scope and monitor) to see pod network traffic during inference. Billed per monitored node while enabled."
   type        = bool
   default     = true
+}
+
+variable "eks_enable_model_weights_from_s3" {
+  description = "Give the vLLM service account read-only access to model weights in eks_model_weights_bucket (EKS Pod Identity)."
+  type        = bool
+  default     = true
+}
+
+variable "eks_model_weights_bucket" {
+  description = "Name of the existing S3 bucket that holds the model weights. Terraform does not create or change it. Required when eks_enable_model_weights_from_s3 is true."
+  type        = string
+  default     = null
+}
+
+variable "eks_model_weights_prefix" {
+  description = "Key prefix under which models are stored (e.g. \"models/\"). Read access is limited to it; an empty string grants the whole bucket."
+  type        = string
+  default     = "models/"
+}
+
+variable "eks_model_weights_kms_key_arn" {
+  description = "KMS key ARN that encrypts the model bucket (SSE-KMS). Null when the bucket uses SSE-S3."
+  type        = string
+  default     = null
+}
+
+variable "eks_model_weights_reader_namespace" {
+  description = "Kubernetes namespace of the service account that reads the models."
+  type        = string
+  default     = "inference"
+}
+
+variable "eks_model_weights_reader_service_account" {
+  description = "Kubernetes service account that reads the models (the vLLM Deployment's)."
+  type        = string
+  default     = "vllm"
 }

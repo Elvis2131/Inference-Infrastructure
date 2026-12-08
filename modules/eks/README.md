@@ -19,6 +19,7 @@ Provisions a private Amazon EKS cluster for GPU inference: a private-only Kubern
   - `SPOT` groups get every type listed for the size, so they can fall back when one type is short; EKS enables Capacity Rebalancing and drains reclaimed nodes.
   - GPU groups use the AL2023 NVIDIA AMI and carry the `nvidia.com/gpu=true:NoSchedule` taint.
   - Every group is labelled `node-role=<name>`, `node-type=<type>` and `node-size=<size>`.
+  - By default a group's single Auto Scaling group spans every subnet, and AWS only balances zones on a best-effort basis. Set `per_az = true` to create one managed node group per subnet (`<name>-az1`, `<name>-az2`, …), each pinned to one availability zone. `min`, `max`, `desired` and the schedule sizes then apply per zone, so `desired = 1` gives one node in every zone.
 
   | Size | `cpu` (Graviton, `AL2023_ARM_64_STANDARD`) | `gpu` (`AL2023_x86_64_NVIDIA`) |
   | --- | --- | --- |
@@ -40,6 +41,12 @@ Provisions a private Amazon EKS cluster for GPU inference: a private-only Kubern
   - Billed as CloudWatch Network Flow Monitor while enabled.
   - Requires AWS provider `>= 6.21`.
   - The agent reports through the NAT gateway.
+- **Model weights from S3** (`enable_model_weights_from_s3`, default `false`):
+  - Gives `model_weights_reader_namespace`/`model_weights_reader_service_account` (default `inference`/`vllm`) read-only access to model weights in an **existing** S3 bucket (`model_weights_bucket`) through EKS Pod Identity. vLLM uses it to stream weights from S3 with the Run:ai Model Streamer.
+  - Only EKS Pod Identity for this cluster can assume the role: `aws:SourceAccount` and `aws:SourceArn` are pinned.
+  - The policy allows `s3:ListBucket` and `s3:GetObject`, limited to `model_weights_prefix` (default `models/`), plus `kms:Decrypt` through S3 only when `model_weights_kms_key_arn` is set (SSE-KMS buckets).
+  - The bucket itself is never created, read or changed. If its bucket policy denies by default, it must allow the role (`model_weights_reader_role_arn` output).
+  - Traffic uses the VPC's S3 gateway endpoint.
 - **Bastion host** (`enable_bastion_host`, default `true`):
   - AL2023 `t4g.small` (or `t4g.medium`) in the first private subnet, with no public IP, no inbound rules and HTTPS-only egress.
   - Reached through SSM Session Manager.
@@ -63,8 +70,9 @@ module "eks" {
       type          = "gpu"
       size          = "small"
       capacity_type = "SPOT"
+      per_az        = true # one node group per availability zone; sizes are per zone
       min           = 0
-      max           = 2
+      max           = 1
       desired       = 0
       schedule = {
         timezone   = "Europe/Stockholm"
@@ -137,14 +145,17 @@ No modules.
 | [aws_eks_addon.network_flow_monitor](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/eks_addon) | resource |
 | [aws_eks_cluster.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/eks_cluster) | resource |
 | [aws_eks_node_group.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/eks_node_group) | resource |
+| [aws_eks_pod_identity_association.model_weights_reader](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/eks_pod_identity_association) | resource |
 | [aws_iam_instance_profile.bastion](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_instance_profile) | resource |
 | [aws_iam_role.bastion](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
 | [aws_iam_role.cluster](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
 | [aws_iam_role.ebs_csi](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
+| [aws_iam_role.model_weights_reader](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
 | [aws_iam_role.network_flow_monitor](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
 | [aws_iam_role.node](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
 | [aws_iam_role_policy.bastion_eks](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
 | [aws_iam_role_policy.cluster_kms](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
+| [aws_iam_role_policy.model_weights_reader](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
 | [aws_iam_role_policy.node_pull_through_cache](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
 | [aws_iam_role_policy_attachment.bastion_ssm](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
 | [aws_iam_role_policy_attachment.cluster](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
@@ -166,6 +177,8 @@ No modules.
 | [aws_iam_policy_document.cluster_assume_role](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_iam_policy_document.cluster_kms](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_iam_policy_document.kms](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
+| [aws_iam_policy_document.model_weights_reader](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
+| [aws_iam_policy_document.model_weights_reader_assume_role](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_iam_policy_document.node_assume_role](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_iam_policy_document.node_pull_through_cache](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_iam_policy_document.pod_identity_assume_role](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
@@ -187,10 +200,16 @@ No modules.
 | <a name="input_enable_bastion_host"></a> [enable\_bastion\_host](#input\_enable\_bastion\_host) | Create an SSM-only bastion host (no public IP, no inbound rules) in a private subnet with kubectl and helm installed. Its instance role is granted cluster-admin. | `bool` | `true` | no |
 | <a name="input_enable_cloudwatch_logs"></a> [enable\_cloudwatch\_logs](#input\_enable\_cloudwatch\_logs) | Ship EKS control plane logs (cluster\_log\_types) to a KMS-encrypted CloudWatch log group. When false, control plane logging is off and no log group is created. | `bool` | `true` | no |
 | <a name="input_enable_ecr_pull_through_cache"></a> [enable\_ecr\_pull\_through\_cache](#input\_enable\_ecr\_pull\_through\_cache) | Create an ECR pull-through cache rule for public.ecr.aws so nodes pull public images via the private ECR registry (and its VPC endpoints). | `bool` | `true` | no |
+| <a name="input_enable_model_weights_from_s3"></a> [enable\_model\_weights\_from\_s3](#input\_enable\_model\_weights\_from\_s3) | Give model\_weights\_reader\_namespace/model\_weights\_reader\_service\_account (the vLLM pods) read-only access to model weights in the existing bucket model\_weights\_bucket, limited to model\_weights\_prefix, through EKS Pod Identity. | `bool` | `false` | no |
 | <a name="input_enable_network_observability"></a> [enable\_network\_observability](#input\_enable\_network\_observability) | Enable EKS Container Network Observability: installs the Network Flow Monitor agent on every node (GPU nodes included) and creates a scope and monitor, so pod-to-pod and pod-to-AWS traffic shows on the cluster's Observability > Network tab. Billed per monitored node and per metric while enabled. | `bool` | `false` | no |
 | <a name="input_kms_key_deletion_window_days"></a> [kms\_key\_deletion\_window\_days](#input\_kms\_key\_deletion\_window\_days) | Waiting period in days before the cluster KMS key is deleted after destroy. | `number` | `30` | no |
 | <a name="input_kubernetes_version"></a> [kubernetes\_version](#input\_kubernetes\_version) | Kubernetes minor version for the EKS control plane and managed node groups (e.g. "1.37"). | `string` | `"1.37"` | no |
-| <a name="input_node_groups"></a> [node\_groups](#input\_node\_groups) | Managed node groups keyed by name. Each group picks a node `type` (cpu \| gpu) and a t-shirt `size`<br/>(small \| medium \| large \| xlarge) that maps to an instance type; see the module README for the size table.<br/>SPOT groups receive every instance type listed for the size (capacity diversification); ON\_DEMAND groups use<br/>the first. GPU groups use the AL2023 NVIDIA AMI and carry the nvidia.com/gpu=true:NoSchedule taint.<br/>An optional `schedule` scales the group up and down on cron expressions (e.g. office hours only). | <pre>map(object({<br/>    type          = string<br/>    size          = string<br/>    capacity_type = optional(string, "ON_DEMAND")<br/>    min           = number<br/>    max           = number<br/>    desired       = number<br/>    disk_size_gb  = optional(number)<br/>    labels        = optional(map(string), {})<br/>    schedule = optional(object({<br/>      timezone = string<br/>      scale_up = object({<br/>        cron    = string<br/>        desired = number<br/>      })<br/>      scale_down = object({<br/>        cron    = string<br/>        desired = number<br/>      })<br/>    }))<br/>  }))</pre> | <pre>{<br/>  "system": {<br/>    "desired": 2,<br/>    "max": 3,<br/>    "min": 2,<br/>    "size": "small",<br/>    "type": "cpu"<br/>  }<br/>}</pre> | no |
+| <a name="input_model_weights_bucket"></a> [model\_weights\_bucket](#input\_model\_weights\_bucket) | Name of the existing S3 bucket that holds the model weights. Required when enable\_model\_weights\_from\_s3 is true; the module does not create or change the bucket. | `string` | `null` | no |
+| <a name="input_model_weights_kms_key_arn"></a> [model\_weights\_kms\_key\_arn](#input\_model\_weights\_kms\_key\_arn) | ARN of the KMS key that encrypts the model bucket (SSE-KMS). Null when the bucket uses SSE-S3. | `string` | `null` | no |
+| <a name="input_model_weights_prefix"></a> [model\_weights\_prefix](#input\_model\_weights\_prefix) | Key prefix under which models are stored (e.g. "models/"). Read access is limited to this prefix; an empty string grants the whole bucket. | `string` | `"models/"` | no |
+| <a name="input_model_weights_reader_namespace"></a> [model\_weights\_reader\_namespace](#input\_model\_weights\_reader\_namespace) | Kubernetes namespace of the service account that reads the models. | `string` | `"inference"` | no |
+| <a name="input_model_weights_reader_service_account"></a> [model\_weights\_reader\_service\_account](#input\_model\_weights\_reader\_service\_account) | Kubernetes service account that reads the models. | `string` | `"vllm"` | no |
+| <a name="input_node_groups"></a> [node\_groups](#input\_node\_groups) | Managed node groups keyed by name. Each group picks a node `type` (cpu \| gpu) and a t-shirt `size`<br/>(small \| medium \| large \| xlarge) that maps to an instance type; see the module README for the size table.<br/>SPOT groups receive every instance type listed for the size (capacity diversification); ON\_DEMAND groups use<br/>the first. GPU groups use the AL2023 NVIDIA AMI and carry the nvidia.com/gpu=true:NoSchedule taint.<br/>An optional `schedule` scales the group up and down on cron expressions (e.g. office hours only).<br/>`per_az = true` creates one managed node group per subnet (one per availability zone), named <name>-az<n>,<br/>and applies min/max/desired and the schedule sizes to each of them, so every zone gets its own nodes. | <pre>map(object({<br/>    type          = string<br/>    size          = string<br/>    capacity_type = optional(string, "ON_DEMAND")<br/>    min           = number<br/>    max           = number<br/>    desired       = number<br/>    disk_size_gb  = optional(number)<br/>    labels        = optional(map(string), {})<br/>    per_az        = optional(bool, false)<br/>    schedule = optional(object({<br/>      timezone = string<br/>      scale_up = object({<br/>        cron    = string<br/>        desired = number<br/>      })<br/>      scale_down = object({<br/>        cron    = string<br/>        desired = number<br/>      })<br/>    }))<br/>  }))</pre> | <pre>{<br/>  "system": {<br/>    "desired": 2,<br/>    "max": 3,<br/>    "min": 2,<br/>    "size": "small",<br/>    "type": "cpu"<br/>  }<br/>}</pre> | no |
 | <a name="input_project"></a> [project](#input\_project) | Project name used as the EKS cluster name and as the prefix for resource Name tags. | `string` | `"inference"` | no |
 | <a name="input_subnet_ids"></a> [subnet\_ids](#input\_subnet\_ids) | Private subnet IDs (at least two, in different availability zones) for the control plane ENIs, node groups and bastion host. | `list(string)` | n/a | yes |
 | <a name="input_vpc_id"></a> [vpc\_id](#input\_vpc\_id) | ID of the VPC hosting the cluster (e.g. module.network.vpc\_id). | `string` | n/a | yes |
@@ -211,6 +230,8 @@ No modules.
 | <a name="output_cluster_version"></a> [cluster\_version](#output\_cluster\_version) | Kubernetes version of the EKS control plane. |
 | <a name="output_ecr_pull_through_cache_registry"></a> [ecr\_pull\_through\_cache\_registry](#output\_ecr\_pull\_through\_cache\_registry) | Registry prefix for cached public.ecr.aws images (null when the cache is disabled). Replace public.ecr.aws with this value in image references. |
 | <a name="output_kms_key_arn"></a> [kms\_key\_arn](#output\_kms\_key\_arn) | ARN of the KMS key encrypting Kubernetes secrets and the control plane log group. |
+| <a name="output_model_weights_reader_role_arn"></a> [model\_weights\_reader\_role\_arn](#output\_model\_weights\_reader\_role\_arn) | ARN of the read-only IAM role that model\_weights\_reader\_namespace/model\_weights\_reader\_service\_account uses to read models from S3, or null when enable\_model\_weights\_from\_s3 is false. |
+| <a name="output_model_weights_s3_uri"></a> [model\_weights\_s3\_uri](#output\_model\_weights\_s3\_uri) | S3 URI under which models are read (s3://<bucket>/<prefix>), or null when enable\_model\_weights\_from\_s3 is false. Append the model directory for vLLM. |
 | <a name="output_network_flow_monitor_arn"></a> [network\_flow\_monitor\_arn](#output\_network\_flow\_monitor\_arn) | ARN of the Network Flow Monitor for this cluster, or null when enable\_network\_observability is false. |
 | <a name="output_node_groups"></a> [node\_groups](#output\_node\_groups) | Per node group: EKS node group name, capacity type, instance types and AMI type. |
 | <a name="output_node_role_arn"></a> [node\_role\_arn](#output\_node\_role\_arn) | IAM role ARN shared by all managed node groups. |

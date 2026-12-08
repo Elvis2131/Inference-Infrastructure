@@ -62,5 +62,13 @@ module "eks" {
   # Observability
   enable_network_observability = var.eks_enable_network_observability
 
+  # Model weights from S3
+  enable_model_weights_from_s3         = var.eks_enable_model_weights_from_s3
+  model_weights_bucket                 = var.eks_model_weights_bucket
+  model_weights_prefix                 = var.eks_model_weights_prefix
+  model_weights_kms_key_arn            = var.eks_model_weights_kms_key_arn
+  model_weights_reader_namespace       = var.eks_model_weights_reader_namespace
+  model_weights_reader_service_account = var.eks_model_weights_reader_service_account
+
   additional_tags = var.additional_tags
 }

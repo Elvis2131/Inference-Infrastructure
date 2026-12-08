@@ -42,8 +42,9 @@ eks_node_groups = {
     type          = "gpu"
     size          = "small" # g6.xlarge / g5.xlarge (1x 24 GB GPU)
     capacity_type = "SPOT"
+    per_az        = true # one node group per availability zone; sizes below are per zone
     min           = 0
-    max           = 2
+    max           = 1
     desired       = 0
     schedule = {
       timezone   = "Europe/Stockholm"
@@ -64,3 +65,12 @@ eks_ecr_pull_through_cache_prefix = "ecr-public"
 
 # Pod network traffic (service map, flows, retransmissions) on the cluster's Observability > Network tab.
 eks_enable_network_observability = true
+
+# Read-only access for the vLLM pods to an existing model bucket; vLLM reads s3://<bucket>/<prefix><model>/.
+eks_enable_model_weights_from_s3         = true
+eks_model_weights_bucket                 = "<your-model-bucket>"
+eks_model_weights_prefix                 = "models/"
+eks_model_weights_reader_namespace       = "inference"
+eks_model_weights_reader_service_account = "vllm"
+# Only when the bucket uses SSE-KMS:
+# eks_model_weights_kms_key_arn = "arn:aws:kms:eu-north-1:<account-id>:key/<key-id>"

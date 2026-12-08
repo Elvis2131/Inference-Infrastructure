@@ -79,3 +79,13 @@ output "network_flow_monitor_arn" {
   description = "ARN of the Network Flow Monitor for this cluster, or null when enable_network_observability is false."
   value       = one(aws_networkflowmonitor_monitor.this[*].monitor_arn)
 }
+
+output "model_weights_reader_role_arn" {
+  description = "ARN of the read-only IAM role that model_weights_reader_namespace/model_weights_reader_service_account uses to read models from S3, or null when enable_model_weights_from_s3 is false."
+  value       = one(aws_iam_role.model_weights_reader[*].arn)
+}
+
+output "model_weights_s3_uri" {
+  description = "S3 URI under which models are read (s3://<bucket>/<prefix>), or null when enable_model_weights_from_s3 is false. Append the model directory for vLLM."
+  value       = var.enable_model_weights_from_s3 ? "s3://${var.model_weights_bucket}/${var.model_weights_prefix}" : null
+}

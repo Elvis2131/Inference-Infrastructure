@@ -106,6 +106,8 @@ variable "node_groups" {
     SPOT groups receive every instance type listed for the size (capacity diversification); ON_DEMAND groups use
     the first. GPU groups use the AL2023 NVIDIA AMI and carry the nvidia.com/gpu=true:NoSchedule taint.
     An optional `schedule` scales the group up and down on cron expressions (e.g. office hours only).
+    `per_az = true` creates one managed node group per subnet (one per availability zone), named <name>-az<n>,
+    and applies min/max/desired and the schedule sizes to each of them, so every zone gets its own nodes.
   EOT
   type = map(object({
     type          = string
@@ -116,6 +118,7 @@ variable "node_groups" {
     desired       = number
     disk_size_gb  = optional(number)
     labels        = optional(map(string), {})
+    per_az        = optional(bool, false)
     schedule = optional(object({
       timezone = string
       scale_up = object({
@@ -266,6 +269,71 @@ variable "enable_network_observability" {
   type        = bool
   default     = false
   nullable    = false
+}
+
+variable "enable_model_weights_from_s3" {
+  description = "Give model_weights_reader_namespace/model_weights_reader_service_account (the vLLM pods) read-only access to model weights in the existing bucket model_weights_bucket, limited to model_weights_prefix, through EKS Pod Identity."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "model_weights_bucket" {
+  description = "Name of the existing S3 bucket that holds the model weights. Required when enable_model_weights_from_s3 is true; the module does not create or change the bucket."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.enable_model_weights_from_s3 ? can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.model_weights_bucket)) : true
+    error_message = "model_weights_bucket must be a valid S3 bucket name when enable_model_weights_from_s3 is true."
+  }
+}
+
+variable "model_weights_prefix" {
+  description = "Key prefix under which models are stored (e.g. \"models/\"). Read access is limited to this prefix; an empty string grants the whole bucket."
+  type        = string
+  default     = "models/"
+  nullable    = false
+
+  validation {
+    condition     = var.model_weights_prefix == "" || (endswith(var.model_weights_prefix, "/") && !startswith(var.model_weights_prefix, "/") && !strcontains(var.model_weights_prefix, "*"))
+    error_message = "model_weights_prefix must be empty or end with \"/\", must not start with \"/\" and must not contain \"*\"."
+  }
+}
+
+variable "model_weights_kms_key_arn" {
+  description = "ARN of the KMS key that encrypts the model bucket (SSE-KMS). Null when the bucket uses SSE-S3."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.model_weights_kms_key_arn == null || can(regex("^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-f-]+$", var.model_weights_kms_key_arn))
+    error_message = "model_weights_kms_key_arn must be a KMS key ARN (arn:aws:kms:<region>:<account>:key/<id>)."
+  }
+}
+
+variable "model_weights_reader_namespace" {
+  description = "Kubernetes namespace of the service account that reads the models."
+  type        = string
+  default     = "inference"
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$", var.model_weights_reader_namespace))
+    error_message = "model_weights_reader_namespace must be a valid Kubernetes namespace name."
+  }
+}
+
+variable "model_weights_reader_service_account" {
+  description = "Kubernetes service account that reads the models."
+  type        = string
+  default     = "vllm"
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$", var.model_weights_reader_service_account))
+    error_message = "model_weights_reader_service_account must be a valid Kubernetes service account name."
+  }
 }
 
 variable "additional_tags" {

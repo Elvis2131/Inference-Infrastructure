@@ -34,7 +34,17 @@ locals {
     )
   }
 
-  scheduled_node_groups = { for name, ng in var.node_groups : name => ng if ng.schedule != null }
+  # per_az groups become one managed node group per subnet (one per availability zone), keyed <name>-az<n>;
+  # min/max/desired and schedule sizes then apply to each zone's group. Other groups span every subnet.
+  node_group_instances = merge([
+    for name, ng in var.node_groups : (
+      ng.per_az
+      ? { for i, subnet_id in var.subnet_ids : "${name}-az${i + 1}" => merge(ng, { group = name, subnet_ids = [subnet_id] }) }
+      : { (name) = merge(ng, { group = name, subnet_ids = var.subnet_ids }) }
+    )
+  ]...)
+
+  scheduled_node_groups = { for key, ng in local.node_group_instances : key => ng if ng.schedule != null }
 }
 
 resource "aws_launch_template" "node" {
@@ -75,16 +85,16 @@ resource "aws_launch_template" "node" {
 }
 
 resource "aws_eks_node_group" "this" {
-  for_each = var.node_groups
+  for_each = local.node_group_instances
 
   cluster_name           = aws_eks_cluster.this.name
   node_group_name_prefix = "${each.key}-"
   node_role_arn          = aws_iam_role.node.arn
-  subnet_ids             = var.subnet_ids
+  subnet_ids             = each.value.subnet_ids
   version                = var.kubernetes_version
   ami_type               = local.ami_type[each.value.type]
   capacity_type          = each.value.capacity_type
-  instance_types         = local.node_group_instance_types[each.key]
+  instance_types         = local.node_group_instance_types[each.value.group]
 
   scaling_config {
     min_size     = each.value.min
@@ -97,14 +107,14 @@ resource "aws_eks_node_group" "this" {
   }
 
   launch_template {
-    id      = aws_launch_template.node[each.key].id
-    version = aws_launch_template.node[each.key].latest_version
+    id      = aws_launch_template.node[each.value.group].id
+    version = aws_launch_template.node[each.value.group].latest_version
   }
 
   labels = merge(
     each.value.labels,
     {
-      "node-role" = each.key
+      "node-role" = each.value.group
       "node-type" = each.value.type
       "node-size" = each.value.size
     }
