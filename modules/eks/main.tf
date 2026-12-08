@@ -8,7 +8,7 @@ locals {
   cluster_name = var.project
   account_id   = data.aws_caller_identity.current.account_id
   partition    = data.aws_partition.current.partition
-  region       = data.aws_region.current.name
+  region       = data.aws_region.current.region
 
   # Effective control plane log types: none when CloudWatch logging is disabled.
   cluster_log_types = var.enable_cloudwatch_logs ? var.cluster_log_types : []

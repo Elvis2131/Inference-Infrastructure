@@ -15,7 +15,7 @@ locals {
     "autoscaling",
     "ssm",
   ]
-  aws_service_name_prefix = "com.amazonaws.${data.aws_region.current.name}."
+  aws_service_name_prefix = "com.amazonaws.${data.aws_region.current.region}."
 
   requested_vpc_endpoint_services = toset(concat(
     var.enable_default_vpc_endpoints ? local.default_vpc_endpoint_services : [],

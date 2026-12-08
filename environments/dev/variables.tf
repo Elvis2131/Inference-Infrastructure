@@ -232,3 +232,9 @@ variable "eks_ecr_pull_through_cache_prefix" {
   type        = string
   default     = "ecr-public"
 }
+
+variable "eks_enable_network_observability" {
+  description = "Enable EKS Container Network Observability (Network Flow Monitor agent, scope and monitor) to see pod network traffic during inference. Billed per monitored node while enabled."
+  type        = bool
+  default     = true
+}

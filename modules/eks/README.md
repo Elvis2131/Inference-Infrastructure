@@ -33,6 +33,13 @@ Provisions a private Amazon EKS cluster for GPU inference: a private-only Kubern
   - `vpc-cni`, `kube-proxy` and `eks-pod-identity-agent` are installed before nodes join.
   - `coredns` and `aws-ebs-csi-driver` are installed after; the EBS CSI driver gets its permissions via EKS Pod Identity.
 - **ECR pull-through cache** (`enable_ecr_pull_through_cache`): images from `public.ecr.aws/<ns>/<image>:<tag>` are pulled as `<account>.dkr.ecr.<region>.amazonaws.com/ecr-public/<ns>/<image>:<tag>`, so nodes only talk to the private ECR registry through its VPC endpoints.
+- **Container Network Observability** (`enable_network_observability`, default `false`):
+  - Installs the `aws-network-flow-monitoring-agent` add-on. It runs as a DaemonSet on every node, GPU nodes included (it tolerates the `nvidia.com/gpu` taint), and uses EKS Pod Identity.
+  - Creates a CloudWatch Network Flow Monitor scope (this account and region) and a monitor for the cluster.
+  - View the data in the EKS console under the cluster's **Observability → Network** tab. It has a service map of pod-to-pod traffic, a flow table (pod to pod, pod to AWS services, pod to external), and TCP retransmissions, timeouts and bytes per flow.
+  - Billed as CloudWatch Network Flow Monitor while enabled.
+  - Requires AWS provider `>= 6.21`.
+  - The agent reports through the NAT gateway.
 - **Bastion host** (`enable_bastion_host`, default `true`):
   - AL2023 `t4g.small` (or `t4g.medium`) in the first private subnet, with no public IP, no inbound rules and HTTPS-only egress.
   - Reached through SSM Session Manager.
@@ -100,13 +107,13 @@ modules/eks/tests/bastion/test_user_data.sh # bastion bootstrap: render, bash -n
 | Name | Version |
 |------|---------|
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.9.0 |
-| <a name="requirement_aws"></a> [aws](#requirement\_aws) | ~> 5.95 |
+| <a name="requirement_aws"></a> [aws](#requirement\_aws) | ~> 6.21 |
 
 ## Providers
 
 | Name | Version |
 |------|---------|
-| <a name="provider_aws"></a> [aws](#provider\_aws) | 5.100.0 |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.75.0 |
 
 ## Modules
 
@@ -127,12 +134,14 @@ No modules.
 | [aws_eks_addon.before_compute](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/eks_addon) | resource |
 | [aws_eks_addon.coredns](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/eks_addon) | resource |
 | [aws_eks_addon.ebs_csi](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/eks_addon) | resource |
+| [aws_eks_addon.network_flow_monitor](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/eks_addon) | resource |
 | [aws_eks_cluster.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/eks_cluster) | resource |
 | [aws_eks_node_group.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/eks_node_group) | resource |
 | [aws_iam_instance_profile.bastion](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_instance_profile) | resource |
 | [aws_iam_role.bastion](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
 | [aws_iam_role.cluster](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
 | [aws_iam_role.ebs_csi](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
+| [aws_iam_role.network_flow_monitor](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
 | [aws_iam_role.node](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
 | [aws_iam_role_policy.bastion_eks](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
 | [aws_iam_role_policy.cluster_kms](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
@@ -140,11 +149,14 @@ No modules.
 | [aws_iam_role_policy_attachment.bastion_ssm](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
 | [aws_iam_role_policy_attachment.cluster](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
 | [aws_iam_role_policy_attachment.ebs_csi](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
+| [aws_iam_role_policy_attachment.network_flow_monitor](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
 | [aws_iam_role_policy_attachment.node](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
 | [aws_instance.bastion](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/instance) | resource |
 | [aws_kms_alias.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/kms_alias) | resource |
 | [aws_kms_key.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/kms_key) | resource |
 | [aws_launch_template.node](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/launch_template) | resource |
+| [aws_networkflowmonitor_monitor.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/networkflowmonitor_monitor) | resource |
+| [aws_networkflowmonitor_scope.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/networkflowmonitor_scope) | resource |
 | [aws_security_group.bastion](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/security_group) | resource |
 | [aws_vpc_security_group_egress_rule.bastion_https](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_egress_rule) | resource |
 | [aws_vpc_security_group_ingress_rule.cluster_from_bastion](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_ingress_rule) | resource |
@@ -175,6 +187,7 @@ No modules.
 | <a name="input_enable_bastion_host"></a> [enable\_bastion\_host](#input\_enable\_bastion\_host) | Create an SSM-only bastion host (no public IP, no inbound rules) in a private subnet with kubectl and helm installed. Its instance role is granted cluster-admin. | `bool` | `true` | no |
 | <a name="input_enable_cloudwatch_logs"></a> [enable\_cloudwatch\_logs](#input\_enable\_cloudwatch\_logs) | Ship EKS control plane logs (cluster\_log\_types) to a KMS-encrypted CloudWatch log group. When false, control plane logging is off and no log group is created. | `bool` | `true` | no |
 | <a name="input_enable_ecr_pull_through_cache"></a> [enable\_ecr\_pull\_through\_cache](#input\_enable\_ecr\_pull\_through\_cache) | Create an ECR pull-through cache rule for public.ecr.aws so nodes pull public images via the private ECR registry (and its VPC endpoints). | `bool` | `true` | no |
+| <a name="input_enable_network_observability"></a> [enable\_network\_observability](#input\_enable\_network\_observability) | Enable EKS Container Network Observability: installs the Network Flow Monitor agent on every node (GPU nodes included) and creates a scope and monitor, so pod-to-pod and pod-to-AWS traffic shows on the cluster's Observability > Network tab. Billed per monitored node and per metric while enabled. | `bool` | `false` | no |
 | <a name="input_kms_key_deletion_window_days"></a> [kms\_key\_deletion\_window\_days](#input\_kms\_key\_deletion\_window\_days) | Waiting period in days before the cluster KMS key is deleted after destroy. | `number` | `30` | no |
 | <a name="input_kubernetes_version"></a> [kubernetes\_version](#input\_kubernetes\_version) | Kubernetes minor version for the EKS control plane and managed node groups (e.g. "1.37"). | `string` | `"1.37"` | no |
 | <a name="input_node_groups"></a> [node\_groups](#input\_node\_groups) | Managed node groups keyed by name. Each group picks a node `type` (cpu \| gpu) and a t-shirt `size`<br/>(small \| medium \| large \| xlarge) that maps to an instance type; see the module README for the size table.<br/>SPOT groups receive every instance type listed for the size (capacity diversification); ON\_DEMAND groups use<br/>the first. GPU groups use the AL2023 NVIDIA AMI and carry the nvidia.com/gpu=true:NoSchedule taint.<br/>An optional `schedule` scales the group up and down on cron expressions (e.g. office hours only). | <pre>map(object({<br/>    type          = string<br/>    size          = string<br/>    capacity_type = optional(string, "ON_DEMAND")<br/>    min           = number<br/>    max           = number<br/>    desired       = number<br/>    disk_size_gb  = optional(number)<br/>    labels        = optional(map(string), {})<br/>    schedule = optional(object({<br/>      timezone = string<br/>      scale_up = object({<br/>        cron    = string<br/>        desired = number<br/>      })<br/>      scale_down = object({<br/>        cron    = string<br/>        desired = number<br/>      })<br/>    }))<br/>  }))</pre> | <pre>{<br/>  "system": {<br/>    "desired": 2,<br/>    "max": 3,<br/>    "min": 2,<br/>    "size": "small",<br/>    "type": "cpu"<br/>  }<br/>}</pre> | no |
@@ -198,6 +211,7 @@ No modules.
 | <a name="output_cluster_version"></a> [cluster\_version](#output\_cluster\_version) | Kubernetes version of the EKS control plane. |
 | <a name="output_ecr_pull_through_cache_registry"></a> [ecr\_pull\_through\_cache\_registry](#output\_ecr\_pull\_through\_cache\_registry) | Registry prefix for cached public.ecr.aws images (null when the cache is disabled). Replace public.ecr.aws with this value in image references. |
 | <a name="output_kms_key_arn"></a> [kms\_key\_arn](#output\_kms\_key\_arn) | ARN of the KMS key encrypting Kubernetes secrets and the control plane log group. |
+| <a name="output_network_flow_monitor_arn"></a> [network\_flow\_monitor\_arn](#output\_network\_flow\_monitor\_arn) | ARN of the Network Flow Monitor for this cluster, or null when enable\_network\_observability is false. |
 | <a name="output_node_groups"></a> [node\_groups](#output\_node\_groups) | Per node group: EKS node group name, capacity type, instance types and AMI type. |
 | <a name="output_node_role_arn"></a> [node\_role\_arn](#output\_node\_role\_arn) | IAM role ARN shared by all managed node groups. |
 <!-- END_TF_DOCS -->

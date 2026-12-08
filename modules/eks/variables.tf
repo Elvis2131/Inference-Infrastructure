@@ -261,6 +261,13 @@ variable "ecr_pull_through_cache_prefix" {
   }
 }
 
+variable "enable_network_observability" {
+  description = "Enable EKS Container Network Observability: installs the Network Flow Monitor agent on every node (GPU nodes included) and creates a scope and monitor, so pod-to-pod and pod-to-AWS traffic shows on the cluster's Observability > Network tab. Billed per monitored node and per metric while enabled."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "additional_tags" {
   description = "List of tag maps appended to the module's central default tags."
   type        = list(map(string))

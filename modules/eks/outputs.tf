@@ -74,3 +74,8 @@ output "bastion_ssm_command" {
   description = "Command to open a Session Manager shell on the bastion host (null when disabled)."
   value       = var.enable_bastion_host ? "aws ssm start-session --target ${aws_instance.bastion[0].id} --region ${local.region}" : null
 }
+
+output "network_flow_monitor_arn" {
+  description = "ARN of the Network Flow Monitor for this cluster, or null when enable_network_observability is false."
+  value       = one(aws_networkflowmonitor_monitor.this[*].monitor_arn)
+}
