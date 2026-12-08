@@ -83,7 +83,9 @@ run "default_friendly_configuration" {
       "logs",
       "elasticloadbalancing",
       "autoscaling",
-      "ssm"
+      "ssm",
+      "ssmmessages",
+      "ec2messages"
     ])
     error_message = "Default vpc_endpoints must cover the private-network EKS service set."
   }
@@ -189,7 +191,7 @@ run "append_extra_vpc_endpoints_to_defaults" {
   command = plan
 
   variables {
-    vpc_endpoints = ["bedrock", "com.amazonaws.us-east-1.ssmmessages"]
+    vpc_endpoints = ["bedrock", "com.amazonaws.us-east-1.kms"]
   }
 
   assert {
@@ -204,9 +206,11 @@ run "append_extra_vpc_endpoints_to_defaults" {
       "elasticloadbalancing",
       "autoscaling",
       "ssm",
+      "ssmmessages",
+      "ec2messages",
       "bedrock",
       "bedrock-runtime",
-      "ssmmessages"
+      "kms"
     ])
     error_message = "vpc_endpoints must append to default endpoints when enable_default_vpc_endpoints is true."
   }

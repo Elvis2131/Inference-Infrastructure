@@ -42,22 +42,29 @@ jobs:
       - name: Run TFLint
         run: |
           tflint --chdir=modules/network --config="$GITHUB_WORKSPACE/.tflint.hcl"
+          tflint --chdir=modules/eks --config="$GITHUB_WORKSPACE/.tflint.hcl"
           tflint --chdir=environments/dev --config="$GITHUB_WORKSPACE/.tflint.hcl"
 
       - name: Initialize and validate Terraform
         run: |
           terraform -chdir=modules/network init -backend=false
           terraform -chdir=modules/network validate
+          terraform -chdir=modules/eks init -backend=false
+          terraform -chdir=modules/eks validate
           terraform -chdir=environments/dev init -backend=false
           terraform -chdir=environments/dev validate
 
       - name: Verify module docs are up to date
         uses: terraform-docs/gh-actions@v1
         with:
-          working-dir: modules/network
+          working-dir: modules/network,modules/eks
           output-file: README.md
           output-method: inject
           fail-on-diff: "true"
+
+      - name: Show module docs drift
+        if: failure()
+        run: git diff HEAD -- 'modules/*/README.md'
 
   unit-and-bdd-tests:
     name: Unit & BDD Tests
@@ -78,14 +85,26 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Initialize network module
-        run: terraform -chdir=modules/network init -backend=false
+      - name: Initialize modules
+        run: |
+          terraform -chdir=modules/network init -backend=false
+          terraform -chdir=modules/eks init -backend=false
 
       - name: Run Terraform unit tests
-        run: terraform -chdir=modules/network test
+        run: |
+          terraform -chdir=modules/network test
+          terraform -chdir=modules/eks test
 
       - name: Run BDD tests
-        run: python3 modules/network/tests/bdd/run_bdd.py
+        run: |
+          python3 modules/network/tests/bdd/run_bdd.py
+          python3 modules/eks/tests/bdd/run_bdd.py
+
+      - name: Test bastion bootstrap script
+        run: |
+          command -v shellcheck >/dev/null || sudo apt-get install -y shellcheck
+          shellcheck --version | head -2
+          modules/eks/tests/bastion/test_user_data.sh
 
   security:
     name: Security Scans
