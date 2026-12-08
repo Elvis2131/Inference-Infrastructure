@@ -44,6 +44,6 @@ output "ecr_pull_through_cache_registry" {
 }
 
 output "bastion_ssm_command" {
-  description = "Command to open a shell on the bastion host (kubectl, helm and terraform preinstalled)."
+  description = "Command to open a shell on the bastion host (kubectl and helm preinstalled)."
   value       = module.eks.bastion_ssm_command
 }

@@ -180,7 +180,7 @@ variable "node_groups" {
 }
 
 variable "enable_bastion_host" {
-  description = "Create an SSM-only bastion host (no public IP, no inbound rules) in a private subnet with kubectl, helm and terraform installed. Its instance role is granted cluster-admin."
+  description = "Create an SSM-only bastion host (no public IP, no inbound rules) in a private subnet with kubectl and helm installed. Its instance role is granted cluster-admin."
   type        = bool
   default     = true
   nullable    = false

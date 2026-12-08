@@ -110,7 +110,7 @@ resource "aws_security_group" "bastion" {
   }
 }
 
-#trivy:ignore:AVD-AWS-0104 Bastion needs HTTPS egress through NAT to download kubectl/helm/terraform; no inbound access exists.
+#trivy:ignore:AVD-AWS-0104 Bastion needs HTTPS egress through NAT to download kubectl/helm; no inbound access exists.
 resource "aws_vpc_security_group_egress_rule" "bastion_https" {
   count = var.enable_bastion_host ? 1 : 0
 

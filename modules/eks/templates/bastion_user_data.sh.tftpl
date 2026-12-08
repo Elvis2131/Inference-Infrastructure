@@ -1,5 +1,6 @@
 #!/bin/bash
-# Bastion bootstrap: installs kubectl, helm, terraform and git, and writes a shared kubeconfig for the cluster.
+# Bastion bootstrap: installs kubectl and helm and writes a shared kubeconfig for the cluster.
+# The three steps are independent, so they run in parallel; the script fails if any of them fails.
 # Access is via SSM Session Manager only; the instance role is the cluster-admin identity.
 set -euo pipefail
 exec > >(tee /var/log/bastion-bootstrap.log) 2>&1
@@ -12,37 +13,71 @@ ARCH="arm64"
 CURL="curl -fsSL --retry 5 --retry-delay 5 --retry-connrefused"
 
 workdir=$(mktemp -d)
-cd "$workdir"
+trap 'rm -rf "$workdir"' EXIT
 
 # --- kubectl: latest patch of the cluster's minor version, checksum-verified ---
-KUBECTL_VERSION=$($CURL "https://dl.k8s.io/release/stable-$K8S_MINOR.txt")
-$CURL -o kubectl "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/$ARCH/kubectl"
-echo "$($CURL "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/$ARCH/kubectl.sha256")  kubectl" | sha256sum --check
-install -m 0755 kubectl /usr/local/bin/kubectl
+install_kubectl() {
+  cd "$(mktemp -d -p "$workdir")"
+  local version
+  version=$($CURL "https://dl.k8s.io/release/stable-$K8S_MINOR.txt")
+  $CURL -o kubectl "https://dl.k8s.io/release/$version/bin/linux/$ARCH/kubectl"
+  echo "$($CURL "https://dl.k8s.io/release/$version/bin/linux/$ARCH/kubectl.sha256")  kubectl" | sha256sum --check
+  install -m 0755 kubectl /usr/local/bin/kubectl
+}
 
 # --- helm: pinned release, checksum-verified ---
-HELM_TGZ="helm-$HELM_VERSION-linux-$ARCH.tar.gz"
-$CURL -o "$HELM_TGZ" "https://get.helm.sh/$HELM_TGZ"
-$CURL -o "$HELM_TGZ.sha256sum" "https://get.helm.sh/$HELM_TGZ.sha256sum"
-sha256sum --check "$HELM_TGZ.sha256sum"
-tar -xzf "$HELM_TGZ"
-install -m 0755 "linux-$ARCH/helm" /usr/local/bin/helm
-
-# --- terraform + git: HashiCorp's signed Amazon Linux repository ---
-dnf install -y dnf-plugins-core git
-dnf config-manager --add-repo https://rpm.releases.hashicorp.com/AmazonLinux/hashicorp.repo
-dnf install -y terraform
+install_helm() {
+  cd "$(mktemp -d -p "$workdir")"
+  local tgz="helm-$HELM_VERSION-linux-$ARCH.tar.gz"
+  $CURL -o "$tgz" "https://get.helm.sh/$tgz"
+  $CURL -o "$tgz.sha256sum" "https://get.helm.sh/$tgz.sha256sum"
+  sha256sum --check "$tgz.sha256sum"
+  tar -xzf "$tgz"
+  install -m 0755 "linux-$ARCH/helm" /usr/local/bin/helm
+}
 
 # --- kubeconfig shared by all users (uses the instance role via `aws eks get-token`; contains no secrets) ---
-mkdir -p /etc/eks
-for attempt in $(seq 1 30); do
-  if aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$REGION" --kubeconfig /etc/eks/kubeconfig; then
-    break
-  fi
-  echo "update-kubeconfig attempt $attempt failed; retrying in 20s"
-  sleep 20
+configure_kubeconfig() {
+  mkdir -p /etc/eks
+  local attempt
+  for attempt in $(seq 1 30); do
+    if aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$REGION" --kubeconfig /etc/eks/kubeconfig; then
+      chmod 0644 /etc/eks/kubeconfig
+      return 0
+    fi
+    echo "update-kubeconfig attempt $attempt failed; retrying in 20s"
+    sleep 20
+  done
+  echo "update-kubeconfig failed after 30 attempts" >&2
+  return 1
+}
+
+# --- run all steps in parallel, each with its own log, then wait for every one ---
+jobs_names=()
+jobs_pids=()
+for job in install_kubectl install_helm configure_kubeconfig; do
+  "$job" >"$workdir/$job.log" 2>&1 &
+  jobs_names+=("$job")
+  jobs_pids+=("$!")
 done
-chmod 0644 /etc/eks/kubeconfig
+
+failed=0
+for i in "$${!jobs_pids[@]}"; do
+  name="$${jobs_names[$i]}"
+  if wait "$${jobs_pids[$i]}"; then
+    status="ok"
+  else
+    status="FAILED"
+    failed=1
+  fi
+  sed "s/^/[$name] /" "$workdir/$name.log"
+  echo "[$name] $status"
+done
+
+if [ "$failed" -ne 0 ]; then
+  echo "Bastion bootstrap failed; see messages above." >&2
+  exit 1
+fi
 
 cat > /etc/profile.d/eks.sh <<'PROFILE'
 export KUBECONFIG=/etc/eks/kubeconfig
@@ -50,6 +85,4 @@ export AWS_REGION="${region}"
 alias k=kubectl
 PROFILE
 
-cd /
-rm -rf "$workdir"
-echo "Bastion bootstrap complete: $(kubectl version --client 2>/dev/null | head -1), helm $(helm version --short), $(terraform version | head -1)"
+echo "Bastion bootstrap complete: $(kubectl version --client 2>/dev/null | head -1), helm $(helm version --short)"

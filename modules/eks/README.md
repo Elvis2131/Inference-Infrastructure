@@ -36,7 +36,7 @@ Provisions a private Amazon EKS cluster for GPU inference: a private-only Kubern
 - **Bastion host** (`enable_bastion_host`, default `true`):
   - AL2023 `t4g.small` (or `t4g.medium`) in the first private subnet, with no public IP, no inbound rules and HTTPS-only egress.
   - Reached through SSM Session Manager.
-  - At boot it installs checksum-verified `kubectl` (matching the cluster minor version) and `helm`, plus `terraform` and `git`, and writes a shared kubeconfig (`KUBECONFIG=/etc/eks/kubeconfig`).
+  - At boot it installs checksum-verified `kubectl` (matching the cluster minor version) and `helm`, and writes a shared kubeconfig (`KUBECONFIG=/etc/eks/kubeconfig`). The three steps run in parallel and the bootstrap fails if any of them fails.
   - Needs outbound HTTPS to the internet (NAT gateway) to download tools.
 
 ## Usage
@@ -171,7 +171,7 @@ No modules.
 | <a name="input_cluster_log_retention_days"></a> [cluster\_log\_retention\_days](#input\_cluster\_log\_retention\_days) | Retention in days for the EKS control plane CloudWatch log group. | `number` | `365` | no |
 | <a name="input_cluster_log_types"></a> [cluster\_log\_types](#input\_cluster\_log\_types) | EKS control plane log types shipped to CloudWatch Logs. | `list(string)` | <pre>[<br/>  "api",<br/>  "audit",<br/>  "authenticator",<br/>  "controllerManager",<br/>  "scheduler"<br/>]</pre> | no |
 | <a name="input_ecr_pull_through_cache_prefix"></a> [ecr\_pull\_through\_cache\_prefix](#input\_ecr\_pull\_through\_cache\_prefix) | Repository prefix for the public.ecr.aws pull-through cache. Images are referenced as <account>.dkr.ecr.<region>.amazonaws.com/<prefix>/<namespace>/<image>:<tag>. | `string` | `"ecr-public"` | no |
-| <a name="input_enable_bastion_host"></a> [enable\_bastion\_host](#input\_enable\_bastion\_host) | Create an SSM-only bastion host (no public IP, no inbound rules) in a private subnet with kubectl, helm and terraform installed. Its instance role is granted cluster-admin. | `bool` | `true` | no |
+| <a name="input_enable_bastion_host"></a> [enable\_bastion\_host](#input\_enable\_bastion\_host) | Create an SSM-only bastion host (no public IP, no inbound rules) in a private subnet with kubectl and helm installed. Its instance role is granted cluster-admin. | `bool` | `true` | no |
 | <a name="input_enable_ecr_pull_through_cache"></a> [enable\_ecr\_pull\_through\_cache](#input\_enable\_ecr\_pull\_through\_cache) | Create an ECR pull-through cache rule for public.ecr.aws so nodes pull public images via the private ECR registry (and its VPC endpoints). | `bool` | `true` | no |
 | <a name="input_kms_key_deletion_window_days"></a> [kms\_key\_deletion\_window\_days](#input\_kms\_key\_deletion\_window\_days) | Waiting period in days before the cluster KMS key is deleted after destroy. | `number` | `30` | no |
 | <a name="input_kubernetes_version"></a> [kubernetes\_version](#input\_kubernetes\_version) | Kubernetes minor version for the EKS control plane and managed node groups (e.g. "1.37"). | `string` | `"1.37"` | no |
