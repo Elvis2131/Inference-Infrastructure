@@ -36,7 +36,7 @@ Provisions a private Amazon EKS cluster for GPU inference: a private-only Kubern
 - **Bastion host** (`enable_bastion_host`, default `true`):
   - AL2023 `t4g.small` (or `t4g.medium`) in the first private subnet, with no public IP, no inbound rules and HTTPS-only egress.
   - Reached through SSM Session Manager.
-  - At boot it installs checksum-verified `kubectl` (matching the cluster minor version) and `helm`, and writes a shared kubeconfig (`KUBECONFIG=/etc/eks/kubeconfig`). The three steps run in parallel and the bootstrap fails if any of them fails.
+  - At boot it installs checksum-verified `kubectl` (matching the cluster minor version) and `helm`, and writes a shared kubeconfig to `/etc/eks/kubeconfig`, linked to `~/.kube/config` for root, existing users and (via `/etc/skel`) users created later such as the SSM Session Manager `ssm-user`, so `kubectl` works in a plain SSM `sh` session. The three steps run in parallel and the bootstrap fails if any of them fails.
   - Needs outbound HTTPS to the internet (NAT gateway) to download tools.
 
 ## Usage
