@@ -1,7 +1,7 @@
 variable "aws_region" {
   description = "AWS region for the dev inference environment."
   type        = string
-  default     = "us-east-1"
+  default     = "eu-north-1"
 }
 
 variable "project" {
@@ -35,7 +35,7 @@ variable "private_subnet_count" {
 }
 
 variable "enable_default_vpc_endpoints" {
-  description = "Whether to enable the default AWS VPC endpoints for inference (s3, ecr, eks, bedrock)."
+  description = "Whether to enable the default AWS VPC endpoints required for a private-network EKS cluster (s3, ecr, eks, eks-auth, ec2, sts, logs, elasticloadbalancing, autoscaling, ssm)."
   type        = bool
   default     = true
 }

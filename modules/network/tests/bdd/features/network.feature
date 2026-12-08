@@ -24,15 +24,15 @@ Feature: Friendly AWS EKS Inference Network Module
 
   Scenario: Append additional service prefix endpoints while keeping default endpoints enabled
     Given a network configuration for project "inference-extra-ep" with 200 estimated resources
-    And enabled endpoints "sts,logs"
+    And enabled endpoints "bedrock,ssmmessages"
     When the Terraform configuration is planned in region "us-east-1" across zones "us-east-1a" and "us-east-1b"
-    Then Interface endpoints with private DNS should exist for "ecr.api,ecr.dkr,eks,bedrock,bedrock-runtime,sts,logs"
+    Then Interface endpoints with private DNS should exist for "ecr.api,ecr.dkr,eks,eks-auth,ec2,sts,logs,elasticloadbalancing,autoscaling,ssm,bedrock,bedrock-runtime,ssmmessages"
 
-  Scenario: Provision default Bedrock, EKS, ECR, and S3 private endpoints with VPC-scoped HTTPS security
+  Scenario: Provision default private-network EKS endpoints with VPC-scoped HTTPS security
     Given a network configuration for project "inference-endpoints" with 200 estimated resources
     When the Terraform configuration is applied with mocks in region "us-east-1"
     Then an S3 Gateway endpoint should be attached to all 2 private route tables
-    And Interface endpoints with private DNS should exist for "ecr.api,ecr.dkr,eks,bedrock,bedrock-runtime"
+    And Interface endpoints with private DNS should exist for "ecr.api,ecr.dkr,eks,eks-auth,ec2,sts,logs,elasticloadbalancing,autoscaling,ssm"
     And the endpoint security group should allow TCP port 443 from the VPC CIDR
 
   Scenario: Support isolated air-gapped inference mode without NAT gateways or endpoints

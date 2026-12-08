@@ -30,7 +30,7 @@ Modular Terraform repository for deploying AI/ML inference workloads on Amazon E
 
 | Module | Purpose | Docs |
 | --- | --- | --- |
-| `modules/network` | VPC, 2 public/2 private subnets, NAT gateways, S3 Gateway + ECR/EKS/Bedrock Interface endpoints | [modules/network/README.md](modules/network/README.md) |
+| `modules/network` | VPC, 2 public/2 private subnets, NAT gateways, S3 Gateway + private-network EKS Interface endpoints (ECR, EKS, EC2, STS, Logs, ELB, Autoscaling, SSM) | [modules/network/README.md](modules/network/README.md) |
 
 ## Adding New Modules
 

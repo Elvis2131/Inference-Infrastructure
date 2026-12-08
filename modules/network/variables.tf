@@ -47,7 +47,7 @@ variable "private_subnet_count" {
 }
 
 variable "enable_default_vpc_endpoints" {
-  description = "Whether to enable the default AWS VPC endpoints for inference (s3, ecr, eks, bedrock)."
+  description = "Whether to enable the default AWS VPC endpoints required for a private-network EKS cluster (s3, ecr, eks, eks-auth, ec2, sts, logs, elasticloadbalancing, autoscaling, ssm)."
   type        = bool
   default     = true
   nullable    = false

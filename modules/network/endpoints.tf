@@ -1,6 +1,20 @@
 locals {
-  default_vpc_endpoint_services = ["s3", "ecr", "eks", "bedrock"]
-  aws_service_name_prefix       = "com.amazonaws.${data.aws_region.current.name}."
+  # Minimum set for an EKS cluster whose nodes have no internet egress (no NAT):
+  # image pulls (ecr + s3), node bootstrap (eks, ec2), pod IAM (sts for IRSA, eks-auth for Pod Identity),
+  # logging, load balancer / autoscaling controllers, and SSM parameter lookups (e.g. Karpenter AMI discovery).
+  default_vpc_endpoint_services = [
+    "s3",
+    "ecr",
+    "eks",
+    "eks-auth",
+    "ec2",
+    "sts",
+    "logs",
+    "elasticloadbalancing",
+    "autoscaling",
+    "ssm",
+  ]
+  aws_service_name_prefix = "com.amazonaws.${data.aws_region.current.name}."
 
   requested_vpc_endpoint_services = toset(concat(
     var.enable_default_vpc_endpoints ? local.default_vpc_endpoint_services : [],

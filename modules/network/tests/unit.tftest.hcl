@@ -77,10 +77,15 @@ run "default_friendly_configuration" {
       "ecr.api",
       "ecr.dkr",
       "eks",
-      "bedrock",
-      "bedrock-runtime"
+      "eks-auth",
+      "ec2",
+      "sts",
+      "logs",
+      "elasticloadbalancing",
+      "autoscaling",
+      "ssm"
     ])
-    error_message = "Default vpc_endpoints aliases must expand to ecr.api, ecr.dkr, eks, bedrock, and bedrock-runtime."
+    error_message = "Default vpc_endpoints must cover the private-network EKS service set."
   }
 
   assert {
@@ -184,7 +189,7 @@ run "append_extra_vpc_endpoints_to_defaults" {
   command = plan
 
   variables {
-    vpc_endpoints = ["sts", "com.amazonaws.us-east-1.logs"]
+    vpc_endpoints = ["bedrock", "com.amazonaws.us-east-1.ssmmessages"]
   }
 
   assert {
@@ -192,10 +197,16 @@ run "append_extra_vpc_endpoints_to_defaults" {
       "ecr.api",
       "ecr.dkr",
       "eks",
+      "eks-auth",
+      "ec2",
+      "sts",
+      "logs",
+      "elasticloadbalancing",
+      "autoscaling",
+      "ssm",
       "bedrock",
       "bedrock-runtime",
-      "sts",
-      "logs"
+      "ssmmessages"
     ])
     error_message = "vpc_endpoints must append to default endpoints when enable_default_vpc_endpoints is true."
   }
