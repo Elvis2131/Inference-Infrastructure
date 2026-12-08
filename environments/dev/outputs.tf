@@ -22,3 +22,28 @@ output "s3_gateway_vpc_endpoint_id" {
   description = "ID of the S3 Gateway VPC endpoint."
   value       = module.network.s3_gateway_vpc_endpoint_id
 }
+
+output "eks_cluster_name" {
+  description = "Name of the EKS cluster."
+  value       = module.eks.cluster_name
+}
+
+output "eks_cluster_endpoint" {
+  description = "Private Kubernetes API endpoint (reachable from inside the VPC only)."
+  value       = module.eks.cluster_endpoint
+}
+
+output "eks_node_groups" {
+  description = "Managed node groups with their capacity type and instance types."
+  value       = module.eks.node_groups
+}
+
+output "ecr_pull_through_cache_registry" {
+  description = "Use this prefix instead of public.ecr.aws in image references."
+  value       = module.eks.ecr_pull_through_cache_registry
+}
+
+output "bastion_ssm_command" {
+  description = "Command to open a shell on the bastion host (kubectl, helm and terraform preinstalled)."
+  value       = module.eks.bastion_ssm_command
+}

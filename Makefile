@@ -1,6 +1,6 @@
 .PHONY: fmt fmt-check validate lint docs security test-unit test-bdd test
 
-MODULES := modules/network
+MODULES := modules/network modules/eks
 
 fmt:
 	terraform fmt -recursive
@@ -33,6 +33,8 @@ test-unit:
 	done
 
 test-bdd:
-	python3 modules/network/tests/bdd/run_bdd.py
+	@for m in $(MODULES); do \
+		python3 $$m/tests/bdd/run_bdd.py || exit 1; \
+	done
 
 test: fmt-check validate lint security test-unit test-bdd
