@@ -1,0 +1,382 @@
+mock_provider "aws" {
+  override_data {
+    target = data.aws_region.current
+    values = {
+      name = "eu-north-1"
+    }
+  }
+
+  override_data {
+    target = data.aws_caller_identity.current
+    values = {
+      account_id = "123456789012"
+    }
+  }
+
+  override_data {
+    target = data.aws_partition.current
+    values = {
+      partition = "aws"
+    }
+  }
+
+  mock_data "aws_iam_policy_document" {
+    defaults = {
+      json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
+    }
+  }
+
+  mock_data "aws_ssm_parameter" {
+    defaults = {
+      value = "ami-0123456789abcdef0"
+    }
+  }
+}
+
+variables {
+  project    = "inference-test"
+  vpc_id     = "vpc-0123456789abcdef0"
+  subnet_ids = ["subnet-0123456789abcdef0", "subnet-0fedcba9876543210"]
+}
+
+run "default_private_cluster" {
+  command = plan
+
+  assert {
+    condition     = aws_eks_cluster.this.name == "inference-test" && aws_eks_cluster.this.version == "1.37"
+    error_message = "Cluster must be named after project and default to Kubernetes 1.37."
+  }
+
+  assert {
+    condition     = aws_eks_cluster.this.vpc_config[0].endpoint_private_access == true && aws_eks_cluster.this.vpc_config[0].endpoint_public_access == false
+    error_message = "Cluster API endpoint must be private only."
+  }
+
+  assert {
+    condition     = aws_eks_cluster.this.access_config[0].authentication_mode == "API" && aws_eks_cluster.this.access_config[0].bootstrap_cluster_creator_admin_permissions == false
+    error_message = "Cluster must use access entries only and must not grant the Terraform identity admin."
+  }
+
+  assert {
+    condition     = aws_eks_cluster.this.encryption_config[0].resources == toset(["secrets"])
+    error_message = "Kubernetes secrets must be envelope-encrypted with KMS."
+  }
+
+  assert {
+    condition     = length(aws_eks_cluster.this.enabled_cluster_log_types) == 5
+    error_message = "All control plane log types must be enabled by default."
+  }
+
+  assert {
+    condition     = aws_cloudwatch_log_group.cluster.name == "/aws/eks/inference-test/cluster" && aws_cloudwatch_log_group.cluster.retention_in_days == 365
+    error_message = "Control plane log group must use the EKS name and 365-day retention by default."
+  }
+
+  assert {
+    condition     = aws_kms_key.this.enable_key_rotation == true
+    error_message = "KMS key rotation must be enabled."
+  }
+
+  assert {
+    condition = (
+      aws_eks_node_group.this["system"].capacity_type == "ON_DEMAND" &&
+      aws_eks_node_group.this["system"].instance_types == tolist(["m7g.large"]) &&
+      aws_eks_node_group.this["system"].ami_type == "AL2023_ARM_64_STANDARD" &&
+      length(aws_eks_node_group.this["system"].taint) == 0
+    )
+    error_message = "Default system group must be an untainted on-demand m7g.large (small) Graviton group."
+  }
+
+  assert {
+    condition     = aws_eks_node_group.this["system"].scaling_config[0].min_size == 2 && aws_eks_node_group.this["system"].scaling_config[0].desired_size == 2
+    error_message = "Default system group must run 2 nodes."
+  }
+
+  assert {
+    condition = (
+      aws_launch_template.node["system"].metadata_options[0].http_tokens == "required" &&
+      aws_launch_template.node["system"].metadata_options[0].http_put_response_hop_limit == 1 &&
+      aws_launch_template.node["system"].block_device_mappings[0].ebs[0].encrypted == "true" &&
+      aws_launch_template.node["system"].block_device_mappings[0].ebs[0].volume_type == "gp3" &&
+      aws_launch_template.node["system"].block_device_mappings[0].ebs[0].volume_size == 50
+    )
+    error_message = "Node launch template must enforce IMDSv2 (hop limit 1) and an encrypted 50 GiB gp3 root volume for cpu groups."
+  }
+
+  assert {
+    condition     = length(aws_autoscaling_schedule.scale_up) == 0 && length(aws_autoscaling_schedule.scale_down) == 0
+    error_message = "No schedules should exist when no node group defines one."
+  }
+
+  assert {
+    condition = (
+      length(aws_instance.bastion) == 1 &&
+      aws_instance.bastion[0].instance_type == "t4g.small" &&
+      aws_instance.bastion[0].associate_public_ip_address == false &&
+      aws_instance.bastion[0].metadata_options[0].http_tokens == "required" &&
+      aws_instance.bastion[0].root_block_device[0].encrypted == true
+    )
+    error_message = "Bastion must be enabled by default as a private, IMDSv2-only, encrypted t4g.small."
+  }
+
+  assert {
+    condition     = length(aws_eks_access_entry.bastion) == 1 && length(aws_eks_access_policy_association.bastion) == 1 && length(aws_eks_access_entry.admin) == 0
+    error_message = "By default only the bastion role must have a cluster access entry."
+  }
+
+  assert {
+    condition     = aws_eks_access_policy_association.bastion[0].policy_arn == "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy" && aws_eks_access_policy_association.bastion[0].access_scope[0].type == "cluster"
+    error_message = "Bastion role must hold cluster-scoped AmazonEKSClusterAdminPolicy."
+  }
+
+  assert {
+    condition     = length(aws_vpc_security_group_ingress_rule.cluster_from_bastion) == 1 && aws_vpc_security_group_ingress_rule.cluster_from_bastion[0].from_port == 443
+    error_message = "Cluster security group must allow 443 from the bastion."
+  }
+
+  assert {
+    condition     = aws_ecr_pull_through_cache_rule.ecr_public[0].upstream_registry_url == "public.ecr.aws" && aws_ecr_pull_through_cache_rule.ecr_public[0].ecr_repository_prefix == "ecr-public"
+    error_message = "Pull-through cache rule for public.ecr.aws must be created by default."
+  }
+
+  assert {
+    condition     = output.ecr_pull_through_cache_registry == "123456789012.dkr.ecr.eu-north-1.amazonaws.com/ecr-public"
+    error_message = "Pull-through cache registry output must point at the private registry prefix."
+  }
+
+  assert {
+    condition     = length(aws_iam_role_policy.node_pull_through_cache) == 1
+    error_message = "Node role must be allowed to import upstream images into the pull-through cache."
+  }
+
+  assert {
+    condition     = toset(keys(aws_eks_addon.before_compute)) == toset(["vpc-cni", "kube-proxy", "eks-pod-identity-agent"]) && aws_eks_addon.coredns.addon_name == "coredns" && aws_eks_addon.ebs_csi.addon_name == "aws-ebs-csi-driver"
+    error_message = "Core add-ons (vpc-cni, kube-proxy, pod identity agent, coredns, ebs csi) must be installed."
+  }
+}
+
+run "gpu_spot_group_with_office_hours_schedule" {
+  command = plan
+
+  variables {
+    node_groups = {
+      system = { type = "cpu", size = "small", min = 2, max = 3, desired = 2 }
+      gpu = {
+        type          = "gpu"
+        size          = "small"
+        capacity_type = "SPOT"
+        min           = 0
+        max           = 2
+        desired       = 0
+        schedule = {
+          timezone   = "Europe/Stockholm"
+          scale_up   = { cron = "0 8 * * 1-5", desired = 1 }
+          scale_down = { cron = "0 19 * * 1-5", desired = 0 }
+        }
+      }
+    }
+  }
+
+  assert {
+    condition     = aws_eks_node_group.this["gpu"].capacity_type == "SPOT" && aws_eks_node_group.this["gpu"].instance_types == tolist(["g6.xlarge", "g5.xlarge"])
+    error_message = "Spot GPU small must diversify across g6.xlarge and g5.xlarge."
+  }
+
+  assert {
+    condition     = aws_eks_node_group.this["gpu"].ami_type == "AL2023_x86_64_NVIDIA"
+    error_message = "GPU groups must use the AL2023 NVIDIA AMI."
+  }
+
+  assert {
+    condition = anytrue([
+      for t in aws_eks_node_group.this["gpu"].taint :
+      t.key == "nvidia.com/gpu" && t.value == "true" && t.effect == "NO_SCHEDULE"
+    ])
+    error_message = "GPU groups must carry the nvidia.com/gpu=true:NoSchedule taint."
+  }
+
+  assert {
+    condition     = aws_eks_node_group.this["gpu"].labels["node-role"] == "gpu" && aws_eks_node_group.this["gpu"].labels["node-type"] == "gpu" && aws_eks_node_group.this["gpu"].labels["node-size"] == "small"
+    error_message = "Node groups must be labelled with role, type and size."
+  }
+
+  assert {
+    condition     = aws_launch_template.node["gpu"].block_device_mappings[0].ebs[0].volume_size == 200
+    error_message = "GPU groups must default to a 200 GiB root volume."
+  }
+
+  assert {
+    condition = (
+      aws_autoscaling_schedule.scale_up["gpu"].recurrence == "0 8 * * 1-5" &&
+      aws_autoscaling_schedule.scale_up["gpu"].desired_capacity == 1 &&
+      aws_autoscaling_schedule.scale_up["gpu"].time_zone == "Europe/Stockholm" &&
+      aws_autoscaling_schedule.scale_down["gpu"].recurrence == "0 19 * * 1-5" &&
+      aws_autoscaling_schedule.scale_down["gpu"].desired_capacity == 0
+    )
+    error_message = "GPU schedule must scale up at 08:00 and down at 19:00 on weekdays in Europe/Stockholm."
+  }
+
+  assert {
+    condition     = !contains(keys(aws_autoscaling_schedule.scale_up), "system")
+    error_message = "Groups without a schedule must not get scheduled actions."
+  }
+}
+
+run "on_demand_takes_first_instance_type_only" {
+  command = plan
+
+  variables {
+    node_groups = {
+      system = { type = "cpu", size = "medium", min = 1, max = 2, desired = 1 }
+      gpu    = { type = "gpu", size = "large", min = 0, max = 1, desired = 0, disk_size_gb = 300 }
+    }
+  }
+
+  assert {
+    condition     = aws_eks_node_group.this["system"].instance_types == tolist(["m7g.xlarge"]) && aws_eks_node_group.this["gpu"].instance_types == tolist(["g6e.xlarge"])
+    error_message = "ON_DEMAND groups must use only the first instance type of their size."
+  }
+
+  assert {
+    condition     = aws_launch_template.node["gpu"].block_device_mappings[0].ebs[0].volume_size == 300
+    error_message = "disk_size_gb must override the default root volume size."
+  }
+}
+
+run "bastion_disabled_with_admin_principals" {
+  command = plan
+
+  variables {
+    enable_bastion_host  = false
+    admin_principal_arns = ["arn:aws:iam::123456789012:role/platform-ci"]
+  }
+
+  assert {
+    condition     = length(aws_instance.bastion) == 0 && length(aws_iam_role.bastion) == 0 && length(aws_eks_access_entry.bastion) == 0
+    error_message = "No bastion resources may be created when enable_bastion_host is false."
+  }
+
+  assert {
+    condition     = aws_eks_access_entry.admin["arn:aws:iam::123456789012:role/platform-ci"].principal_arn == "arn:aws:iam::123456789012:role/platform-ci"
+    error_message = "admin_principal_arns must receive access entries."
+  }
+
+  assert {
+    condition     = aws_eks_access_policy_association.admin["arn:aws:iam::123456789012:role/platform-ci"].policy_arn == "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
+    error_message = "admin_principal_arns must be associated with AmazonEKSClusterAdminPolicy."
+  }
+
+  assert {
+    condition     = output.bastion_instance_id == null && output.bastion_ssm_command == null
+    error_message = "Bastion outputs must be null when the bastion is disabled."
+  }
+}
+
+run "medium_bastion_and_no_pull_through_cache" {
+  command = plan
+
+  variables {
+    bastion_instance_size         = "medium"
+    enable_ecr_pull_through_cache = false
+  }
+
+  assert {
+    condition     = aws_instance.bastion[0].instance_type == "t4g.medium"
+    error_message = "bastion_instance_size = medium must map to t4g.medium."
+  }
+
+  assert {
+    condition     = length(aws_ecr_pull_through_cache_rule.ecr_public) == 0 && length(aws_iam_role_policy.node_pull_through_cache) == 0 && output.ecr_pull_through_cache_registry == null
+    error_message = "Disabling the pull-through cache must remove the rule, node permissions and output."
+  }
+}
+
+run "reject_bastion_disabled_without_admins" {
+  command = plan
+
+  variables {
+    enable_bastion_host = false
+  }
+
+  expect_failures = [var.admin_principal_arns]
+}
+
+run "reject_sts_session_arn_as_admin" {
+  command = plan
+
+  variables {
+    admin_principal_arns = ["arn:aws:sts::123456789012:assumed-role/Admin/session"]
+  }
+
+  expect_failures = [var.admin_principal_arns]
+}
+
+run "reject_unknown_tshirt_size" {
+  command = plan
+
+  variables {
+    node_groups = {
+      system = { type = "cpu", size = "huge", min = 2, max = 3, desired = 2 }
+    }
+  }
+
+  expect_failures = [var.node_groups]
+}
+
+run "reject_desired_above_max" {
+  command = plan
+
+  variables {
+    node_groups = {
+      system = { type = "cpu", size = "small", min = 1, max = 2, desired = 3 }
+    }
+  }
+
+  expect_failures = [var.node_groups]
+}
+
+run "reject_schedule_desired_outside_bounds" {
+  command = plan
+
+  variables {
+    node_groups = {
+      system = { type = "cpu", size = "small", min = 2, max = 3, desired = 2 }
+      gpu = {
+        type    = "gpu"
+        size    = "small"
+        min     = 0
+        max     = 1
+        desired = 0
+        schedule = {
+          timezone   = "Europe/Stockholm"
+          scale_up   = { cron = "0 8 * * 1-5", desired = 2 }
+          scale_down = { cron = "0 19 * * 1-5", desired = 0 }
+        }
+      }
+    }
+  }
+
+  expect_failures = [var.node_groups]
+}
+
+run "reject_no_always_on_cpu_group" {
+  command = plan
+
+  variables {
+    node_groups = {
+      gpu = { type = "gpu", size = "small", min = 1, max = 2, desired = 1 }
+    }
+  }
+
+  expect_failures = [var.node_groups]
+}
+
+run "reject_single_subnet" {
+  command = plan
+
+  variables {
+    subnet_ids = ["subnet-0123456789abcdef0"]
+  }
+
+  expect_failures = [var.subnet_ids]
+}

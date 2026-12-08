@@ -1,0 +1,55 @@
+#!/bin/bash
+# Bastion bootstrap: installs kubectl, helm, terraform and git, and writes a shared kubeconfig for the cluster.
+# Access is via SSM Session Manager only; the instance role is the cluster-admin identity.
+set -euo pipefail
+exec > >(tee /var/log/bastion-bootstrap.log) 2>&1
+
+CLUSTER_NAME="${cluster_name}"
+REGION="${region}"
+K8S_MINOR="${kubernetes_version}"
+HELM_VERSION="${helm_version}"
+ARCH="arm64"
+CURL="curl -fsSL --retry 5 --retry-delay 5 --retry-connrefused"
+
+workdir=$(mktemp -d)
+cd "$workdir"
+
+# --- kubectl: latest patch of the cluster's minor version, checksum-verified ---
+KUBECTL_VERSION=$($CURL "https://dl.k8s.io/release/stable-$K8S_MINOR.txt")
+$CURL -o kubectl "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/$ARCH/kubectl"
+echo "$($CURL "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/$ARCH/kubectl.sha256")  kubectl" | sha256sum --check
+install -m 0755 kubectl /usr/local/bin/kubectl
+
+# --- helm: pinned release, checksum-verified ---
+HELM_TGZ="helm-$HELM_VERSION-linux-$ARCH.tar.gz"
+$CURL -o "$HELM_TGZ" "https://get.helm.sh/$HELM_TGZ"
+$CURL -o "$HELM_TGZ.sha256sum" "https://get.helm.sh/$HELM_TGZ.sha256sum"
+sha256sum --check "$HELM_TGZ.sha256sum"
+tar -xzf "$HELM_TGZ"
+install -m 0755 "linux-$ARCH/helm" /usr/local/bin/helm
+
+# --- terraform + git: HashiCorp's signed Amazon Linux repository ---
+dnf install -y dnf-plugins-core git
+dnf config-manager --add-repo https://rpm.releases.hashicorp.com/AmazonLinux/hashicorp.repo
+dnf install -y terraform
+
+# --- kubeconfig shared by all users (uses the instance role via `aws eks get-token`; contains no secrets) ---
+mkdir -p /etc/eks
+for attempt in $(seq 1 30); do
+  if aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$REGION" --kubeconfig /etc/eks/kubeconfig; then
+    break
+  fi
+  echo "update-kubeconfig attempt $attempt failed; retrying in 20s"
+  sleep 20
+done
+chmod 0644 /etc/eks/kubeconfig
+
+cat > /etc/profile.d/eks.sh <<'PROFILE'
+export KUBECONFIG=/etc/eks/kubeconfig
+export AWS_REGION="${region}"
+alias k=kubectl
+PROFILE
+
+cd /
+rm -rf "$workdir"
+echo "Bastion bootstrap complete: $(kubectl version --client 2>/dev/null | head -1), helm $(helm version --short), $(terraform version | head -1)"
