@@ -1,4 +1,4 @@
-.PHONY: fmt fmt-check validate lint docs security test-unit test-bdd test
+.PHONY: fmt fmt-check validate lint docs security test-unit test-bdd test-scripts test
 
 MODULES := modules/network modules/eks
 
@@ -37,4 +37,7 @@ test-bdd:
 		python3 $$m/tests/bdd/run_bdd.py || exit 1; \
 	done
 
-test: fmt-check validate lint security test-unit test-bdd
+test-scripts:
+	modules/eks/tests/bastion/test_user_data.sh
+
+test: fmt-check validate lint security test-unit test-bdd test-scripts

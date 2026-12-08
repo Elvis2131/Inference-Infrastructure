@@ -91,6 +91,7 @@ nodeSelector:
 terraform -chdir=modules/eks init -backend=false
 terraform -chdir=modules/eks test          # unit tests (mocked AWS provider)
 python3 modules/eks/tests/bdd/run_bdd.py   # BDD scenarios
+modules/eks/tests/bastion/test_user_data.sh # bastion bootstrap: render, bash -n, shellcheck, stubbed runs
 ```
 
 <!-- BEGIN_TF_DOCS -->
