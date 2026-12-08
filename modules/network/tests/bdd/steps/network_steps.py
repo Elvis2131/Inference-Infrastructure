@@ -47,7 +47,7 @@ class ScenarioContext:
   override_data {{
     target = data.aws_region.current
     values = {{
-      name = {json.dumps(self.region)}
+      region = {json.dumps(self.region)}
     }}
   }}
 

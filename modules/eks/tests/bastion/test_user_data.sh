@@ -51,7 +51,8 @@ fi
 # Each scenario gets a fresh fake root and stub bin dir. Stubs log their invocations.
 make_sandbox() {
   local sb="$1"
-  mkdir -p "$sb/bin" "$sb/root/usr/local/bin" "$sb/root/etc/profile.d" "$sb/root/var/log"
+  mkdir -p "$sb/bin" "$sb/root/usr/local/bin" "$sb/root/etc/profile.d" "$sb/root/var/log" \
+    "$sb/root/root" "$sb/root/home/ec2-user"
 
   cat >"$sb/bin/curl" <<'EOF'
 #!/usr/bin/env bash
@@ -97,11 +98,15 @@ EOF
   # Installed binaries are stubbed too, since the script calls them in its completion message.
   printf '#!/usr/bin/env bash\necho "Client Version: v1.37.3"\n' >"$sb/bin/kubectl"
   printf '#!/usr/bin/env bash\necho "v4.3.3"\n' >"$sb/bin/helm"
+  # Ownership calls are recorded instead of executed (the sandbox is not run as root; GNU/BSD stat differ).
+  printf '#!/usr/bin/env bash\necho "1000:1000"\n' >"$sb/bin/stat"
+  printf '#!/usr/bin/env bash\necho "chown $*" >>"$SANDBOX/calls.log"\n' >"$sb/bin/chown"
   chmod +x "$sb"/bin/*
 
   sed -e "s#/usr/local/bin/#$sb/root/usr/local/bin/#g" \
     -e "s#/etc/#$sb/root/etc/#g" \
     -e "s#/var/log/#$sb/root/var/log/#g" \
+    -e "s#in /root /home/\\*#in $sb/root/root $sb/root/home/*#" \
     "$WORK/user_data.sh" >"$sb/run.sh"
 }
 
@@ -128,6 +133,9 @@ check "all three steps report ok" '[ "$(grep -cE "^\[(install_kubectl|install_he
 check "kubectl installed" '[ -x "$SB/root/usr/local/bin/kubectl" ]'
 check "helm installed" '[ -x "$SB/root/usr/local/bin/helm" ]'
 check "kubeconfig written world-readable (0644)" '[ -f "$SB/root/etc/eks/kubeconfig" ] && [ "$(stat -c %a "$SB/root/etc/eks/kubeconfig" 2>/dev/null || stat -f %Lp "$SB/root/etc/eks/kubeconfig")" = "644" ]'
+check "kubeconfig linked into /etc/skel for future users (e.g. ssm-user)" '[ "$(readlink "$SB/root/etc/skel/.kube/config")" = "$SB/root/etc/eks/kubeconfig" ]'
+check "kubeconfig linked for root and existing users" '[ "$(readlink "$SB/root/root/.kube/config")" = "$SB/root/etc/eks/kubeconfig" ] && [ "$(readlink "$SB/root/home/ec2-user/.kube/config")" = "$SB/root/etc/eks/kubeconfig" ]'
+check "linked kubeconfig owned by each home's user" 'grep -q "chown -h 1000:1000 $SB/root/home/ec2-user/.kube $SB/root/home/ec2-user/.kube/config" "$SB/calls.log"'
 check "profile exports KUBECONFIG and region" 'grep -q "KUBECONFIG=$SB/root/etc/eks/kubeconfig" "$SB/root/etc/profile.d/eks.sh" && grep -q "AWS_REGION=\"eu-north-1\"" "$SB/root/etc/profile.d/eks.sh"'
 check "kubectl uses latest patch of the cluster minor (arm64)" 'grep -q "https://dl.k8s.io/release/stable-1.37.txt" "$SB/calls.log" && grep -q "https://dl.k8s.io/release/v1.37.3/bin/linux/arm64/kubectl$" "$SB/calls.log"'
 check "helm uses pinned version (arm64)" 'grep -q "https://get.helm.sh/helm-v4.3.3-linux-arm64.tar.gz$" "$SB/calls.log"'

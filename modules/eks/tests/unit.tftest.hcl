@@ -2,7 +2,7 @@ mock_provider "aws" {
   override_data {
     target = data.aws_region.current
     values = {
-      name = "eu-north-1"
+      region = "eu-north-1"
     }
   }
 
@@ -422,4 +422,80 @@ run "reject_single_subnet" {
   }
 
   expect_failures = [var.subnet_ids]
+}
+
+run "network_observability_disabled_by_default" {
+  command = plan
+
+  assert {
+    condition = (
+      length(aws_eks_addon.network_flow_monitor) == 0 &&
+      length(aws_networkflowmonitor_scope.this) == 0 &&
+      length(aws_networkflowmonitor_monitor.this) == 0 &&
+      length(aws_iam_role.network_flow_monitor) == 0
+    )
+    error_message = "No Network Flow Monitor resources may be created unless enable_network_observability is true."
+  }
+
+  assert {
+    condition     = output.network_flow_monitor_arn == null
+    error_message = "network_flow_monitor_arn must be null when network observability is disabled."
+  }
+}
+
+run "network_observability_enabled" {
+  command = plan
+
+  variables {
+    enable_network_observability = true
+  }
+
+  assert {
+    condition     = aws_eks_addon.network_flow_monitor[0].addon_name == "aws-network-flow-monitoring-agent"
+    error_message = "The Network Flow Monitor agent add-on must be installed."
+  }
+
+  assert {
+    condition     = one(aws_eks_addon.network_flow_monitor[0].pod_identity_association).service_account == "aws-network-flow-monitor-agent-service-account"
+    error_message = "The agent must use EKS Pod Identity with its own service account."
+  }
+
+  assert {
+    condition = contains(
+      jsondecode(aws_eks_addon.network_flow_monitor[0].configuration_values).tolerations,
+      { key = "nvidia.com/gpu", operator = "Exists", effect = "NoSchedule" }
+    )
+    error_message = "The agent must tolerate the GPU taint so it runs on the inference nodes."
+  }
+
+  assert {
+    condition     = aws_iam_role_policy_attachment.network_flow_monitor[0].policy_arn == "arn:aws:iam::aws:policy/CloudWatchNetworkFlowMonitorAgentPublishPolicy"
+    error_message = "The agent role must have the Network Flow Monitor publish policy."
+  }
+
+  assert {
+    condition = (
+      one(one(one(aws_networkflowmonitor_scope.this[0].target).target_identifier).target_id).account_id == "123456789012" &&
+      one(aws_networkflowmonitor_scope.this[0].target).region == "eu-north-1"
+    )
+    error_message = "The scope must cover this account in the cluster's region."
+  }
+
+  assert {
+    condition     = one(aws_networkflowmonitor_monitor.this[0].local_resource).type == "AWS::EKS::Cluster"
+    error_message = "The monitor must watch the EKS cluster."
+  }
+
+  assert {
+    condition = (
+      one(aws_networkflowmonitor_monitor.this[0].remote_resource).type == "AWS::Region" &&
+      one(aws_networkflowmonitor_monitor.this[0].remote_resource).identifier == "eu-north-1"
+    )
+    error_message = "The monitor's remote resource must be the cluster's own region."
+  }
+
+  assert {
+    condition     = aws_networkflowmonitor_monitor.this[0].monitor_name == "inference-test-monitor"
+    error_message = "The monitor must be named after the cluster."
+  }
 }

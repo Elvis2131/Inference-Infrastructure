@@ -61,3 +61,6 @@ eks_bastion_helm_version  = "v4.3.3"
 
 eks_enable_ecr_pull_through_cache = true
 eks_ecr_pull_through_cache_prefix = "ecr-public"
+
+# Pod network traffic (service map, flows, retransmissions) on the cluster's Observability > Network tab.
+eks_enable_network_observability = true

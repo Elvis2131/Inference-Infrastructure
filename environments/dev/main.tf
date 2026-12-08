@@ -59,5 +59,8 @@ module "eks" {
   enable_ecr_pull_through_cache = var.eks_enable_ecr_pull_through_cache
   ecr_pull_through_cache_prefix = var.eks_ecr_pull_through_cache_prefix
 
+  # Observability
+  enable_network_observability = var.eks_enable_network_observability
+
   additional_tags = var.additional_tags
 }

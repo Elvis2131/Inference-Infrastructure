@@ -37,12 +37,30 @@ install_helm() {
 }
 
 # --- kubeconfig shared by all users (uses the instance role via `aws eks get-token`; contains no secrets) ---
+# SSM Session Manager starts a plain `sh` that never reads /etc/profile.d, so KUBECONFIG from eks.sh is not
+# set there. Link the shared kubeconfig into kubectl/helm's default path (~/.kube/config) instead:
+#   - /etc/skel: copied into the home of users created later, including ssm-user on the first SSM session
+#   - /root and existing /home/* users: already created, so linked directly
+link_default_kubeconfig() {
+  local home owner
+  mkdir -p /etc/skel/.kube
+  ln -sfn /etc/eks/kubeconfig /etc/skel/.kube/config
+  for home in /root /home/*; do
+    [ -d "$home" ] || continue
+    owner=$(stat -c '%u:%g' "$home")
+    mkdir -p "$home/.kube"
+    ln -sfn /etc/eks/kubeconfig "$home/.kube/config"
+    chown -h "$owner" "$home/.kube" "$home/.kube/config"
+  done
+}
+
 configure_kubeconfig() {
   mkdir -p /etc/eks
   local attempt
   for attempt in $(seq 1 30); do
     if aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$REGION" --kubeconfig /etc/eks/kubeconfig; then
       chmod 0644 /etc/eks/kubeconfig
+      link_default_kubeconfig
       return 0
     fi
     echo "update-kubeconfig attempt $attempt failed; retrying in 20s"

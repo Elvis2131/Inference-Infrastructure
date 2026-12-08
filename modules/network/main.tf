@@ -7,7 +7,7 @@ data "aws_availability_zones" "available" {
   # Allowlist zone names so the result set cannot silently grow when AWS adds an AZ (CKV_AWS_394).
   filter {
     name   = "zone-name"
-    values = [for suffix in var.allowed_availability_zone_suffixes : "${data.aws_region.current.name}${suffix}"]
+    values = [for suffix in var.allowed_availability_zone_suffixes : "${data.aws_region.current.region}${suffix}"]
   }
 
   filter {
