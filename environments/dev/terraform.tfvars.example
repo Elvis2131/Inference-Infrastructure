@@ -1,23 +1,40 @@
-aws_region           = "eu-north-1"
-project              = "inference-dev"
-environment          = "dev"
-estimated_resources  = 200
-public_subnet_count  = 2
-private_subnet_count = 2
-enable_default_vpc_endpoints = true
-vpc_endpoints                = []
-single_nat_gateway   = true
+# --- Shared ---
+aws_region  = "eu-north-1"
+project     = "inference-dev"
+environment = "dev"
 
 additional_tags = [
   { Owner = "ml-platform" },
   { CostCenter = "ai-inference" }
 ]
 
-# --- EKS ---
-kubernetes_version  = "1.37"
-enable_bastion_host = true
-# Required only when enable_bastion_host = false:
-# eks_admin_principal_arns = ["arn:aws:iam::<account-id>:role/<admin-role>"]
+# --- Network (module.network) ---
+network_estimated_resources  = 200
+network_vpc_cidr             = null # derived from network_estimated_resources
+network_public_subnet_count  = 2
+network_private_subnet_count = 2
+network_public_subnet_cidrs  = []
+network_private_subnet_cidrs = []
+
+network_availability_zones                 = [] # auto-select
+network_allowed_availability_zone_suffixes = ["a", "b", "c", "d", "e", "f"]
+
+network_enable_nat_gateway      = true
+network_single_nat_gateway      = true
+network_map_public_ip_on_launch = false
+
+network_enable_default_vpc_endpoints     = true
+network_vpc_endpoints                    = []
+network_vpc_endpoint_allowed_cidr_blocks = null # VPC CIDR
+
+# --- EKS (module.eks) ---
+eks_kubernetes_version = "1.37"
+
+# Control plane logs are off in dev to save cost; set to true temporarily when debugging.
+eks_enable_cloudwatch_logs       = false
+eks_cluster_log_types            = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
+eks_cluster_log_retention_days   = 365
+eks_kms_key_deletion_window_days = 7
 
 eks_node_groups = {
   system = { type = "cpu", size = "small", min = 2, max = 3, desired = 2 }
@@ -35,3 +52,12 @@ eks_node_groups = {
     }
   }
 }
+
+eks_enable_bastion_host   = true
+eks_bastion_instance_size = "small"
+eks_bastion_helm_version  = "v4.3.3"
+# Required only when eks_enable_bastion_host = false:
+# eks_admin_principal_arns = ["arn:aws:iam::<account-id>:role/<admin-role>"]
+
+eks_enable_ecr_pull_through_cache = true
+eks_ecr_pull_through_cache_prefix = "ecr-public"

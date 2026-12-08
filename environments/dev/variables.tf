@@ -1,3 +1,7 @@
+################################################################################
+# Shared
+################################################################################
+
 variable "aws_region" {
   description = "AWS region for the dev inference environment."
   type        = string
@@ -5,67 +9,155 @@ variable "aws_region" {
 }
 
 variable "project" {
-  description = "Project name prefix for environment resources."
+  description = "Project name used as the resource name prefix and the EKS cluster name."
   type        = string
   default     = "inference-dev"
 }
 
 variable "environment" {
-  description = "Deployment environment name applied via provider default tags."
+  description = "Environment name applied as the Environment tag through provider default tags."
   type        = string
   default     = "dev"
 }
 
-variable "estimated_resources" {
-  description = "Estimated number of workloads used to size VPC and subnet CIDRs."
-  type        = number
-  default     = 200
-}
-
-variable "public_subnet_count" {
-  description = "Number of public subnets to provision."
-  type        = number
-  default     = 2
-}
-
-variable "private_subnet_count" {
-  description = "Number of private subnets to provision."
-  type        = number
-  default     = 2
-}
-
-variable "enable_default_vpc_endpoints" {
-  description = "Whether to enable the default AWS VPC endpoints required for a private-network EKS cluster (s3, ecr, eks, eks-auth, ec2, sts, logs, elasticloadbalancing, autoscaling, ssm incl. ssmmessages/ec2messages)."
-  type        = bool
-  default     = true
-}
-
-variable "vpc_endpoints" {
-  description = "Additional AWS service prefixes or names to provision as VPC endpoints."
-  type        = list(string)
-  default     = []
-}
-
-variable "single_nat_gateway" {
-  description = "Use a single NAT gateway in dev to reduce cost."
-  type        = bool
-  default     = true
-}
-
 variable "additional_tags" {
-  description = "List of tag maps appended to the central default tags."
+  description = "Tag maps appended to the default tags of every module."
   type        = list(map(string))
   default     = []
 }
 
-variable "kubernetes_version" {
-  description = "Kubernetes minor version for the EKS cluster."
+################################################################################
+# Network (module.network)
+################################################################################
+
+# --- Sizing and addressing ---
+
+variable "network_estimated_resources" {
+  description = "Estimated number of workloads (pods, nodes, services) used to size the VPC and subnet CIDRs."
+  type        = number
+  default     = 200
+}
+
+variable "network_vpc_cidr" {
+  description = "Explicit IPv4 CIDR for the VPC. null derives it from network_estimated_resources."
+  type        = string
+  default     = null
+}
+
+variable "network_public_subnet_count" {
+  description = "Number of public subnets."
+  type        = number
+  default     = 2
+}
+
+variable "network_private_subnet_count" {
+  description = "Number of private subnets."
+  type        = number
+  default     = 2
+}
+
+variable "network_public_subnet_cidrs" {
+  description = "Explicit IPv4 CIDRs for the public subnets. Empty derives them automatically."
+  type        = list(string)
+  default     = []
+}
+
+variable "network_private_subnet_cidrs" {
+  description = "Explicit IPv4 CIDRs for the private subnets. Empty derives them automatically."
+  type        = list(string)
+  default     = []
+}
+
+# --- Availability zones ---
+
+variable "network_availability_zones" {
+  description = "Explicit availability zones. Empty selects available zones in the region automatically."
+  type        = list(string)
+  default     = []
+}
+
+variable "network_allowed_availability_zone_suffixes" {
+  description = "Zone-name suffixes (e.g. \"a\" for eu-north-1a) eligible for automatic AZ selection; pins the zone set so new AZs are never picked up implicitly."
+  type        = list(string)
+  default     = ["a", "b", "c", "d", "e", "f"]
+}
+
+# --- Internet access ---
+
+variable "network_enable_nat_gateway" {
+  description = "Create NAT gateways for outbound internet access from private subnets (needed by the bastion host to download tools)."
+  type        = bool
+  default     = true
+}
+
+variable "network_single_nat_gateway" {
+  description = "Share one NAT gateway across all private subnets (cheaper, not AZ fault-tolerant)."
+  type        = bool
+  default     = true
+}
+
+variable "network_map_public_ip_on_launch" {
+  description = "Give instances launched in public subnets a public IPv4 address automatically."
+  type        = bool
+  default     = false
+}
+
+# --- VPC endpoints ---
+
+variable "network_enable_default_vpc_endpoints" {
+  description = "Create the default VPC endpoints for a private-network EKS cluster (s3, ecr, eks, eks-auth, ec2, sts, logs, elasticloadbalancing, autoscaling, ssm incl. ssmmessages/ec2messages)."
+  type        = bool
+  default     = true
+}
+
+variable "network_vpc_endpoints" {
+  description = "Additional AWS service prefixes or names to create VPC endpoints for."
+  type        = list(string)
+  default     = []
+}
+
+variable "network_vpc_endpoint_allowed_cidr_blocks" {
+  description = "IPv4 CIDRs allowed to reach the interface endpoints on 443. null allows the VPC CIDR."
+  type        = list(string)
+  default     = null
+}
+
+################################################################################
+# EKS (module.eks)
+################################################################################
+
+variable "eks_kubernetes_version" {
+  description = "Kubernetes minor version for the EKS control plane and node groups."
   type        = string
   default     = "1.37"
 }
 
+variable "eks_enable_cloudwatch_logs" {
+  description = "Ship EKS control plane logs to CloudWatch. Off in dev to avoid ingestion cost; turn on temporarily when debugging."
+  type        = bool
+  default     = false
+}
+
+variable "eks_cluster_log_types" {
+  description = "Control plane log types shipped when eks_enable_cloudwatch_logs is true."
+  type        = list(string)
+  default     = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
+}
+
+variable "eks_cluster_log_retention_days" {
+  description = "Retention in days for the control plane log group, which only exists while eks_enable_cloudwatch_logs is true."
+  type        = number
+  default     = 365
+}
+
+variable "eks_kms_key_deletion_window_days" {
+  description = "Days before the cluster KMS key is deleted after destroy (7-30). Minimum in dev so teardown is quick."
+  type        = number
+  default     = 7
+}
+
 variable "eks_node_groups" {
-  description = "EKS managed node groups (t-shirt sized). See modules/eks README for the size table and schedule format."
+  description = "Managed node groups (t-shirt sized). See the modules/eks README for the size table and schedule format."
   type = map(object({
     type          = string
     size          = string
@@ -105,14 +197,38 @@ variable "eks_node_groups" {
   }
 }
 
-variable "enable_bastion_host" {
-  description = "Create the SSM-only bastion host whose instance role is the cluster administrator."
+variable "eks_enable_bastion_host" {
+  description = "Create the SSM-only bastion host; its instance role is the cluster administrator."
   type        = bool
   default     = true
 }
 
+variable "eks_bastion_instance_size" {
+  description = "Bastion host size: small (t4g.small) or medium (t4g.medium)."
+  type        = string
+  default     = "small"
+}
+
+variable "eks_bastion_helm_version" {
+  description = "Helm release installed on the bastion host."
+  type        = string
+  default     = "v4.3.3"
+}
+
 variable "eks_admin_principal_arns" {
-  description = "Additional IAM role/user ARNs granted cluster-admin. Required when enable_bastion_host is false."
+  description = "Additional IAM role/user ARNs granted cluster-admin. Required when eks_enable_bastion_host is false."
   type        = list(string)
   default     = []
+}
+
+variable "eks_enable_ecr_pull_through_cache" {
+  description = "Create the ECR pull-through cache rule for public.ecr.aws."
+  type        = bool
+  default     = true
+}
+
+variable "eks_ecr_pull_through_cache_prefix" {
+  description = "Repository prefix for cached public.ecr.aws images."
+  type        = string
+  default     = "ecr-public"
 }
