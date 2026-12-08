@@ -1,7 +1,8 @@
 locals {
   # Minimum set for an EKS cluster whose nodes have no internet egress (no NAT):
   # image pulls (ecr + s3), node bootstrap (eks, ec2), pod IAM (sts for IRSA, eks-auth for Pod Identity),
-  # logging, load balancer / autoscaling controllers, and SSM parameter lookups (e.g. Karpenter AMI discovery).
+  # logging, load balancer / autoscaling controllers, and SSM (parameter lookups plus Session Manager access to
+  # instances such as the EKS bastion host, which needs ssm, ssmmessages and ec2messages).
   default_vpc_endpoint_services = [
     "s3",
     "ecr",
@@ -30,6 +31,7 @@ locals {
     ecr     = ["ecr.api", "ecr.dkr"]
     eks     = ["eks"]
     bedrock = ["bedrock", "bedrock-runtime"]
+    ssm     = ["ssm", "ssmmessages", "ec2messages"]
   }
 
   interface_vpc_endpoint_services = toset(flatten([
