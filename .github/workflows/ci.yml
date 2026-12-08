@@ -62,6 +62,10 @@ jobs:
           output-method: inject
           fail-on-diff: "true"
 
+      - name: Show module docs drift
+        if: failure()
+        run: git diff -- 'modules/*/README.md'
+
   unit-and-bdd-tests:
     name: Unit & BDD Tests
     runs-on: ubuntu-latest
