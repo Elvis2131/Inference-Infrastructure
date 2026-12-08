@@ -48,8 +48,15 @@ variable "subnet_ids" {
   }
 }
 
+variable "enable_cloudwatch_logs" {
+  description = "Ship EKS control plane logs (cluster_log_types) to a KMS-encrypted CloudWatch log group. When false, control plane logging is off and no log group is created."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "cluster_log_types" {
-  description = "EKS control plane log types shipped to CloudWatch Logs."
+  description = "Control plane log types shipped to CloudWatch Logs when enable_cloudwatch_logs is true."
   type        = list(string)
   default     = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
   nullable    = false
@@ -61,10 +68,15 @@ variable "cluster_log_types" {
     )
     error_message = "cluster_log_types must contain distinct values from: api, audit, authenticator, controllerManager, scheduler."
   }
+
+  validation {
+    condition     = !var.enable_cloudwatch_logs || length(var.cluster_log_types) > 0
+    error_message = "cluster_log_types must contain at least one log type when enable_cloudwatch_logs is true; set enable_cloudwatch_logs = false to turn logging off."
+  }
 }
 
 variable "cluster_log_retention_days" {
-  description = "Retention in days for the EKS control plane CloudWatch log group."
+  description = "Retention in days for the EKS control plane CloudWatch log group (used when enable_cloudwatch_logs is true)."
   type        = number
   default     = 365
   nullable    = false

@@ -10,6 +10,9 @@ locals {
   partition    = data.aws_partition.current.partition
   region       = data.aws_region.current.name
 
+  # Effective control plane log types: none when CloudWatch logging is disabled.
+  cluster_log_types = var.enable_cloudwatch_logs ? var.cluster_log_types : []
+
   cluster_admin_policy_arn = "arn:${local.partition}:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
 
   default_tags = merge(
@@ -81,6 +84,9 @@ resource "aws_kms_alias" "this" {
 
 resource "aws_cloudwatch_log_group" "cluster" {
   # EKS writes control plane logs to this fixed name; creating it first lets us own retention and encryption.
+  # Not created when enable_cloudwatch_logs is false (e.g. dev), so there is nothing to store or pay for.
+  count = var.enable_cloudwatch_logs ? 1 : 0
+
   name              = "/aws/eks/${local.cluster_name}/cluster"
   retention_in_days = var.cluster_log_retention_days
   kms_key_id        = aws_kms_key.this.arn
@@ -98,7 +104,7 @@ resource "aws_eks_cluster" "this" {
   version  = var.kubernetes_version
   role_arn = aws_iam_role.cluster.arn
 
-  enabled_cluster_log_types = var.cluster_log_types
+  enabled_cluster_log_types = local.cluster_log_types
 
   vpc_config {
     subnet_ids              = var.subnet_ids

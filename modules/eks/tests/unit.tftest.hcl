@@ -68,7 +68,7 @@ run "default_private_cluster" {
   }
 
   assert {
-    condition     = aws_cloudwatch_log_group.cluster.name == "/aws/eks/inference-test/cluster" && aws_cloudwatch_log_group.cluster.retention_in_days == 365
+    condition     = aws_cloudwatch_log_group.cluster[0].name == "/aws/eks/inference-test/cluster" && aws_cloudwatch_log_group.cluster[0].retention_in_days == 365
     error_message = "Control plane log group must use the EKS name and 365-day retention by default."
   }
 
@@ -289,6 +289,49 @@ run "medium_bastion_and_no_pull_through_cache" {
     condition     = length(aws_ecr_pull_through_cache_rule.ecr_public) == 0 && length(aws_iam_role_policy.node_pull_through_cache) == 0 && output.ecr_pull_through_cache_registry == null
     error_message = "Disabling the pull-through cache must remove the rule, node permissions and output."
   }
+}
+
+run "control_plane_logging_disabled" {
+  command = plan
+
+  variables {
+    enable_cloudwatch_logs = false
+  }
+
+  assert {
+    condition     = length(aws_eks_cluster.this.enabled_cluster_log_types) == 0
+    error_message = "enable_cloudwatch_logs = false must disable all control plane log types."
+  }
+
+  assert {
+    condition     = length(aws_cloudwatch_log_group.cluster) == 0
+    error_message = "No log group may be created when control plane logging is disabled."
+  }
+}
+
+run "selected_log_types_with_short_retention" {
+  command = plan
+
+  variables {
+    cluster_log_types          = ["audit", "authenticator"]
+    cluster_log_retention_days = 7
+  }
+
+  assert {
+    condition     = aws_eks_cluster.this.enabled_cluster_log_types == toset(["audit", "authenticator"]) && aws_cloudwatch_log_group.cluster[0].retention_in_days == 7
+    error_message = "Selected log types must be enabled with the configured retention."
+  }
+}
+
+run "reject_logging_enabled_without_log_types" {
+  command = plan
+
+  variables {
+    enable_cloudwatch_logs = true
+    cluster_log_types      = []
+  }
+
+  expect_failures = [var.cluster_log_types]
 }
 
 run "reject_bastion_disabled_without_admins" {
