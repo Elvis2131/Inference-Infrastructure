@@ -64,7 +64,7 @@ jobs:
 
       - name: Show module docs drift
         if: failure()
-        run: git diff -- 'modules/*/README.md'
+        run: git diff HEAD -- 'modules/*/README.md'
 
   unit-and-bdd-tests:
     name: Unit & BDD Tests
