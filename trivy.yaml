@@ -1,0 +1,2 @@
+# Trivy reads this from the working directory by default; CI passes it explicitly.
+ignorefile: .trivyignore.yaml

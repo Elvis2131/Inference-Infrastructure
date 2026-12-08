@@ -47,3 +47,13 @@ output "bastion_ssm_command" {
   description = "Command to open a shell on the bastion host (kubectl and helm preinstalled)."
   value       = module.eks.bastion_ssm_command
 }
+
+output "model_weights_reader_role_arn" {
+  description = "Read-only IAM role that vLLM uses to stream models from S3 (EKS Pod Identity)."
+  value       = module.eks.model_weights_reader_role_arn
+}
+
+output "model_weights_s3_uri" {
+  description = "S3 URI prefix for models; vLLM reads s3://<bucket>/<prefix><model>/."
+  value       = module.eks.model_weights_s3_uri
+}

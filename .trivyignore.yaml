@@ -1,0 +1,37 @@
+# Trivy exceptions. Loaded through trivy.yaml (ignorefile), both locally and in CI.
+misconfigurations:
+  - id: AVD-AWS-0178
+    statement: VPC Flow Logs are managed by the observability/logging module.
+
+  # Registry allowlist checks for Azure Container Registry and Google Container Registry; this platform uses Amazon ECR
+  # (images are pulled through the ECR pull-through cache), which KSV-0035/KSV-0125 already enforce.
+  - id: AVD-KSV-0032
+    statement: Azure-only registry allowlist; images come from Amazon ECR.
+  - id: AVD-KSV-0033
+    statement: Google-only registry allowlist; images come from Amazon ECR.
+
+  # NVIDIA device plugin: a node agent that registers GPUs with the kubelet, isolated in its own namespace.
+  - id: AVD-KSV-0012
+    paths:
+      - k8s/nvidia-device-plugin/daemonset.yaml
+    statement: Must run as root to create its socket in the root-owned kubelet device-plugins directory.
+  - id: AVD-KSV-0020
+    paths:
+      - k8s/nvidia-device-plugin/daemonset.yaml
+    statement: Runs as root (UID 0); see AVD-KSV-0012.
+  - id: AVD-KSV-0021
+    paths:
+      - k8s/nvidia-device-plugin/daemonset.yaml
+    statement: Runs as root (GID 0); see AVD-KSV-0012.
+  - id: AVD-KSV-0023
+    paths:
+      - k8s/nvidia-device-plugin/daemonset.yaml
+    statement: Must mount /var/lib/kubelet/device-plugins (hostPath) to register GPUs with the kubelet.
+  - id: AVD-KSV-0035
+    paths:
+      - k8s/nvidia-device-plugin/daemonset.yaml
+    statement: Published only on nvcr.io (not on ECR Public, so not available through the pull-through cache); pinned version.
+  - id: AVD-KSV-0125
+    paths:
+      - k8s/nvidia-device-plugin/daemonset.yaml
+    statement: Published only on nvcr.io (not on ECR Public, so not available through the pull-through cache); pinned version.

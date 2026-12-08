@@ -222,6 +222,68 @@ run "gpu_spot_group_with_office_hours_schedule" {
   }
 }
 
+run "gpu_group_per_availability_zone" {
+  command = plan
+
+  variables {
+    node_groups = {
+      system = { type = "cpu", size = "small", min = 2, max = 3, desired = 2 }
+      gpu = {
+        type          = "gpu"
+        size          = "small"
+        capacity_type = "SPOT"
+        per_az        = true
+        min           = 0
+        max           = 1
+        desired       = 0
+        schedule = {
+          timezone   = "Europe/Stockholm"
+          scale_up   = { cron = "0 8 * * 1-5", desired = 1 }
+          scale_down = { cron = "0 19 * * 1-5", desired = 0 }
+        }
+      }
+    }
+  }
+
+  assert {
+    condition     = toset(keys(aws_eks_node_group.this)) == toset(["system", "gpu-az1", "gpu-az2"])
+    error_message = "A per_az group must become one node group per subnet, keyed <name>-az<n>."
+  }
+
+  assert {
+    condition = (
+      aws_eks_node_group.this["gpu-az1"].subnet_ids == toset(["subnet-0123456789abcdef0"]) &&
+      aws_eks_node_group.this["gpu-az2"].subnet_ids == toset(["subnet-0fedcba9876543210"]) &&
+      length(aws_eks_node_group.this["system"].subnet_ids) == 2
+    )
+    error_message = "Each per_az node group must use exactly one subnet; other groups span every subnet."
+  }
+
+  assert {
+    condition = alltrue([
+      for k in ["gpu-az1", "gpu-az2"] :
+      aws_eks_node_group.this[k].labels["node-role"] == "gpu" &&
+      aws_eks_node_group.this[k].scaling_config[0].max_size == 1 &&
+      aws_eks_node_group.this[k].instance_types == tolist(["g6.xlarge", "g5.xlarge"])
+    ])
+    error_message = "Every zonal node group must keep the group's role label, per-zone sizes and instance types."
+  }
+
+  assert {
+    condition     = length(aws_launch_template.node) == 2
+    error_message = "Zonal node groups must share their group's launch template."
+  }
+
+  assert {
+    condition = (
+      toset(keys(aws_autoscaling_schedule.scale_up)) == toset(["gpu-az1", "gpu-az2"]) &&
+      aws_autoscaling_schedule.scale_up["gpu-az1"].desired_capacity == 1 &&
+      aws_autoscaling_schedule.scale_up["gpu-az2"].desired_capacity == 1
+    )
+    error_message = "Each zonal node group must get its own scheduled actions with the per-zone size."
+  }
+}
+
 run "on_demand_takes_first_instance_type_only" {
   command = plan
 
@@ -498,4 +560,133 @@ run "network_observability_enabled" {
     condition     = aws_networkflowmonitor_monitor.this[0].monitor_name == "inference-test-monitor"
     error_message = "The monitor must be named after the cluster."
   }
+}
+
+run "model_weights_disabled_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(aws_iam_role.model_weights_reader) == 0 && length(aws_eks_pod_identity_association.model_weights_reader) == 0
+    error_message = "No model weights reader resources may be created unless enable_model_weights_from_s3 is true."
+  }
+
+  assert {
+    condition     = output.model_weights_s3_uri == null
+    error_message = "model_weights_s3_uri must be null when reading model weights from S3 is disabled."
+  }
+}
+
+run "model_weights_binds_vllm_to_models_prefix" {
+  command = plan
+
+  variables {
+    enable_model_weights_from_s3 = true
+    model_weights_bucket         = "example-models"
+  }
+
+  assert {
+    condition = (
+      aws_eks_pod_identity_association.model_weights_reader[0].cluster_name == "inference-test" &&
+      aws_eks_pod_identity_association.model_weights_reader[0].namespace == "inference" &&
+      aws_eks_pod_identity_association.model_weights_reader[0].service_account == "vllm"
+    )
+    error_message = "The model role must be bound to inference/vllm on this cluster."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in data.aws_iam_policy_document.model_weights_reader[0].statement :
+      s.actions == toset(["s3:GetObject"]) && s.resources == toset(["arn:aws:s3:::example-models/models/*"])
+    ])
+    error_message = "GetObject must be limited to objects under the models/ prefix."
+  }
+
+  assert {
+    condition = anytrue([
+      for s in data.aws_iam_policy_document.model_weights_reader[0].statement :
+      s.actions == toset(["s3:ListBucket"]) && anytrue([
+        for c in s.condition : c.variable == "s3:prefix" && c.values == tolist(["models/", "models/*"])
+      ])
+    ])
+    error_message = "ListBucket must be limited to the models/ prefix."
+  }
+
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.model_weights_reader[0].statement :
+      length(setsubtract(s.actions, ["s3:GetObject", "s3:ListBucket"])) == 0
+    ])
+    error_message = "The model role must be read-only and have no KMS statement when model_weights_kms_key_arn is null."
+  }
+
+  assert {
+    condition = anytrue([
+      for c in data.aws_iam_policy_document.model_weights_reader_assume_role[0].statement[0].condition :
+      c.variable == "aws:SourceAccount" && c.values == tolist(["123456789012"])
+    ])
+    error_message = "Only EKS Pod Identity in this account may assume the model role."
+  }
+
+  assert {
+    condition     = output.model_weights_s3_uri == "s3://example-models/models/"
+    error_message = "model_weights_s3_uri must point at the models prefix."
+  }
+}
+
+run "model_weights_sse_kms_bucket_gets_decrypt" {
+  command = plan
+
+  variables {
+    enable_model_weights_from_s3 = true
+    model_weights_bucket         = "example-models"
+    model_weights_kms_key_arn    = "arn:aws:kms:eu-north-1:123456789012:key/0f8f5a0e-1111-2222-3333-444455556666"
+  }
+
+  assert {
+    condition = anytrue([
+      for s in data.aws_iam_policy_document.model_weights_reader[0].statement :
+      s.actions == toset(["kms:Decrypt"]) && s.resources == toset([var.model_weights_kms_key_arn]) && anytrue([
+        for c in s.condition : c.variable == "kms:ViaService" && c.values == tolist(["s3.eu-north-1.amazonaws.com"])
+      ])
+    ])
+    error_message = "kms:Decrypt must be granted on the bucket key, only through S3."
+  }
+}
+
+run "model_weights_empty_prefix_reads_whole_bucket" {
+  command = plan
+
+  variables {
+    enable_model_weights_from_s3 = true
+    model_weights_bucket         = "example-models"
+    model_weights_prefix         = ""
+  }
+
+  assert {
+    condition = anytrue([
+      for s in data.aws_iam_policy_document.model_weights_reader[0].statement :
+      s.actions == toset(["s3:GetObject"]) && s.resources == toset(["arn:aws:s3:::example-models/*"])
+    ])
+    error_message = "An empty prefix must grant every object in the bucket."
+  }
+}
+
+run "reject_model_weights_without_bucket" {
+  command = plan
+
+  variables {
+    enable_model_weights_from_s3 = true
+  }
+
+  expect_failures = [var.model_weights_bucket]
+}
+
+run "reject_model_weights_prefix_without_trailing_slash" {
+  command = plan
+
+  variables {
+    model_weights_prefix = "models"
+  }
+
+  expect_failures = [var.model_weights_prefix]
 }

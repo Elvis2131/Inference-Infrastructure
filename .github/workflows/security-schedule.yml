@@ -25,6 +25,7 @@ jobs:
           scanners: misconfig,secret
           severity: LOW,MEDIUM,HIGH,CRITICAL
           exit-code: "1"
+          trivy-config: trivy.yaml
 
       - name: Checkov IaC policy scan
         uses: bridgecrewio/checkov-action@v12.3143.0

@@ -1,4 +1,4 @@
-.PHONY: fmt fmt-check validate lint docs security test-unit test-bdd test-scripts test
+.PHONY: fmt fmt-check validate lint docs security test-unit test-bdd test-scripts test-k8s test
 
 MODULES := modules/network modules/eks
 
@@ -40,4 +40,14 @@ test-bdd:
 test-scripts:
 	modules/eks/tests/bastion/test_user_data.sh
 
-test: fmt-check validate lint security test-unit test-bdd test-scripts
+# Render the k8s manifests and schema-validate them with kubeconform (required in CI; skipped locally if missing).
+test-k8s:
+	@if command -v kubeconform >/dev/null; then \
+		k8s/deploy.sh --render | kubeconform -strict -summary -; \
+	elif [ "$$CI" = "true" ]; then \
+		echo "kubeconform is required in CI" >&2; exit 1; \
+	else \
+		k8s/deploy.sh --render >/dev/null && echo "k8s: rendered; kubeconform not installed, schema not validated"; \
+	fi
+
+test: fmt-check validate lint security test-unit test-bdd test-scripts test-k8s

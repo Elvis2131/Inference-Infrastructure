@@ -106,6 +106,33 @@ jobs:
           shellcheck --version | head -2
           modules/eks/tests/bastion/test_user_data.sh
 
+  kubernetes-manifests:
+    name: Kubernetes Manifests
+    runs-on: ubuntu-latest
+
+    env:
+      KUBECONFORM_VERSION: v0.7.0
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install kubeconform
+        run: |
+          cd "$RUNNER_TEMP"
+          base="https://github.com/yannh/kubeconform/releases/download/$KUBECONFORM_VERSION"
+          curl -fsSLO "$base/kubeconform-linux-amd64.tar.gz"
+          curl -fsSLO "$base/CHECKSUMS"
+          grep ' kubeconform-linux-amd64.tar.gz$' CHECKSUMS | sha256sum --check
+          tar -xzf kubeconform-linux-amd64.tar.gz kubeconform
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Lint scripts
+        run: shellcheck k8s/deploy.sh k8s/upload-model.sh
+
+      - name: Render and validate manifests
+        run: make test-k8s
+
   security:
     name: Security Scans
     runs-on: ubuntu-latest
@@ -122,6 +149,7 @@ jobs:
           scanners: misconfig,secret
           severity: MEDIUM,HIGH,CRITICAL
           exit-code: "1"
+          trivy-config: trivy.yaml
 
       - name: Checkov IaC policy scan
         uses: bridgecrewio/checkov-action@v12.3143.0
