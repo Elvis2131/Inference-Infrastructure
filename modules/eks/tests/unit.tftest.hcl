@@ -178,8 +178,8 @@ run "gpu_spot_group_with_office_hours_schedule" {
   }
 
   assert {
-    condition     = aws_eks_node_group.this["gpu"].capacity_type == "SPOT" && aws_eks_node_group.this["gpu"].instance_types == tolist(["g6.xlarge", "g5.xlarge"])
-    error_message = "Spot GPU small must diversify across g6.xlarge and g5.xlarge."
+    condition     = aws_eks_node_group.this["gpu"].capacity_type == "SPOT" && aws_eks_node_group.this["gpu"].instance_types == tolist(["g6.xlarge", "g6.2xlarge"])
+    error_message = "Spot GPU small must diversify across g6.xlarge and g6.2xlarge."
   }
 
   assert {
@@ -264,7 +264,7 @@ run "gpu_group_per_availability_zone" {
       for k in ["gpu-az1", "gpu-az2"] :
       aws_eks_node_group.this[k].labels["node-role"] == "gpu" &&
       aws_eks_node_group.this[k].scaling_config[0].max_size == 1 &&
-      aws_eks_node_group.this[k].instance_types == tolist(["g6.xlarge", "g5.xlarge"])
+      aws_eks_node_group.this[k].instance_types == tolist(["g6.xlarge", "g6.2xlarge"])
     ])
     error_message = "Every zonal node group must keep the group's role label, per-zone sizes and instance types."
   }

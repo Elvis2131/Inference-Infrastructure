@@ -1,6 +1,8 @@
 locals {
-  # T-shirt size -> instance types. Every type in a list has the same vCPU/memory/GPU shape so the scheduler sees
-  # identical nodes. ON_DEMAND groups use the first entry; SPOT groups use the whole list for capacity diversity.
+  # T-shirt size -> instance types. Every type in a list has the same GPU; CPU and memory may be larger in later
+  # entries, so size pod requests for the first (smallest) entry. ON_DEMAND groups use the first entry; SPOT groups
+  # use the whole list for capacity diversity. Every type must be offered in each node subnet's AZ
+  # (g5 is not offered in eu-north-1a).
   instance_size_map = {
     cpu = {
       small  = ["m7g.large", "m6g.large"]     # 2 vCPU,  8 GiB  (Graviton / arm64)
@@ -9,7 +11,7 @@ locals {
       xlarge = ["m7g.4xlarge", "m6g.4xlarge"] # 16 vCPU, 64 GiB
     }
     gpu = {
-      small  = ["g6.xlarge", "g5.xlarge"]   # 1x 24 GB GPU (L4 / A10G), 4 vCPU, 16 GiB
+      small  = ["g6.xlarge", "g6.2xlarge"]  # 1x 24 GB L4, 4 vCPU / 16 GiB (g6.2xlarge: 8 vCPU / 32 GiB)
       medium = ["g6.4xlarge", "g5.4xlarge"] # 1x 24 GB GPU (L4 / A10G), 16 vCPU, 64 GiB
       large  = ["g6e.xlarge"]               # 1x 48 GB L40S, 4 vCPU, 32 GiB
       xlarge = ["g6e.12xlarge"]             # 4x 48 GB L40S, 48 vCPU, 384 GiB

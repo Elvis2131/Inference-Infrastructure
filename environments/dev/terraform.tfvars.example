@@ -40,7 +40,7 @@ eks_node_groups = {
   system = { type = "cpu", size = "small", min = 2, max = 3, desired = 2 }
   gpu = {
     type          = "gpu"
-    size          = "small" # g6.xlarge / g5.xlarge (1x 24 GB GPU)
+    size          = "small" # g6.xlarge / g6.2xlarge (1x 24 GB L4 GPU)
     capacity_type = "SPOT"
     per_az        = true # one node group per availability zone; sizes below are per zone
     min           = 0

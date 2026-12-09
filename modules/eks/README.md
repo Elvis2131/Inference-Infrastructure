@@ -23,7 +23,7 @@ Provisions a private Amazon EKS cluster for GPU inference: a private-only Kubern
 
   | Size | `cpu` (Graviton, `AL2023_ARM_64_STANDARD`) | `gpu` (`AL2023_x86_64_NVIDIA`) |
   | --- | --- | --- |
-  | `small` | m7g.large, m6g.large (2 vCPU / 8 GiB) | g6.xlarge, g5.xlarge (1× 24 GB GPU, 4 vCPU / 16 GiB) |
+  | `small` | m7g.large, m6g.large (2 vCPU / 8 GiB) | g6.xlarge, g6.2xlarge (1× 24 GB L4, 4 vCPU / 16 GiB; g6.2xlarge 8 / 32) |
   | `medium` | m7g.xlarge, m6g.xlarge (4 / 16) | g6.4xlarge, g5.4xlarge (1× 24 GB GPU, 16 vCPU / 64 GiB) |
   | `large` | m7g.2xlarge, m6g.2xlarge (8 / 32) | g6e.xlarge (1× 48 GB L40S, 4 vCPU / 32 GiB) |
   | `xlarge` | m7g.4xlarge, m6g.4xlarge (16 / 64) | g6e.12xlarge (4× 48 GB L40S, 48 vCPU / 384 GiB) |

@@ -15,7 +15,7 @@ Feature: Private EKS cluster for GPU inference
     And a SPOT gpu node group "gpu" of size "small" scaling 0..2 with 0 desired
     And node group "gpu" scales to 1 at "0 8 * * 1-5" and to 0 at "0 19 * * 1-5" in timezone "Europe/Stockholm"
     When the EKS configuration is planned
-    Then node group "gpu" should use instance types "g6.xlarge,g5.xlarge" with AMI "AL2023_x86_64_NVIDIA"
+    Then node group "gpu" should use instance types "g6.xlarge,g6.2xlarge" with AMI "AL2023_x86_64_NVIDIA"
     And node group "gpu" should be tainted "nvidia.com/gpu=true:NoSchedule"
     And node group "gpu" should be scheduled up to 1 at "0 8 * * 1-5" and down to 0 at "0 19 * * 1-5" in "Europe/Stockholm"
 
