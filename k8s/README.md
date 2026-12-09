@@ -98,7 +98,7 @@ The download goes to a temporary directory that is removed afterwards. Use `--lo
 
 ## Change the model
 
-Upload it as above, then change the `s3://MODEL_BUCKET/models/<model>` argument and `--served-model-name` in [`vllm/deployment.yaml`](vllm/deployment.yaml). The default, `Qwen2.5-1.5B-Instruct`, is small enough for one g6.xlarge / g5.xlarge. If you change `eks_model_weights_prefix` in Terraform, change the `models/` part of the URI to match.
+Upload it as above, then change the `s3://MODEL_BUCKET/models/<model>` argument and `--served-model-name` in [`vllm/deployment.yaml`](vllm/deployment.yaml). The default, `Qwen2.5-1.5B-Instruct`, is small enough for one g6.xlarge / g6.2xlarge. If you change `eks_model_weights_prefix` in Terraform, change the `models/` part of the URI to match.
 
 ## Validation
 
