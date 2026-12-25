@@ -2,7 +2,7 @@ locals {
   # T-shirt size -> instance types. Every type in a list has the same GPU; CPU and memory may be larger in later
   # entries, so size pod requests for the first (smallest) entry. ON_DEMAND groups use the first entry; SPOT groups
   # use the whole list for capacity diversity. Every type must be offered in each node subnet's AZ
-  # (g5 is not offered in eu-north-1a).
+  # (e.g. g5 is not offered in eu-north-1a, and g6 is not offered in us-east-1e).
   instance_size_map = {
     cpu = {
       small  = ["m7g.large", "m6g.large"]     # 2 vCPU,  8 GiB  (Graviton / arm64)
@@ -95,6 +95,7 @@ resource "aws_eks_node_group" "this" {
   subnet_ids             = each.value.subnet_ids
   version                = var.kubernetes_version
   ami_type               = local.ami_type[each.value.type]
+  release_version        = var.ami_release_versions[each.value.type]
   capacity_type          = each.value.capacity_type
   instance_types         = local.node_group_instance_types[each.value.group]
 

@@ -1,25 +1,41 @@
 ################################################################################
-# Bastion host: SSM Session Manager only (no public IP, no inbound rules).
-# Its instance role is granted cluster-admin through an EKS access entry, making it
-# the default administrative entry point to the private cluster endpoint.
+# Bastion host for a private EKS cluster: SSM Session Manager only (no public IP, no inbound rules).
+# Its instance role gets its own cluster-admin access entry, so the cluster module needs no knowledge of it.
 ################################################################################
 
+data "aws_region" "current" {}
+
+data "aws_partition" "current" {}
+
 locals {
-  bastion_instance_types = {
+  region    = data.aws_region.current.region
+  partition = data.aws_partition.current.partition
+  name      = "${var.cluster_name}-bastion"
+
+  instance_types = {
     small  = "t4g.small"
     medium = "t4g.medium"
   }
+
+  default_tags = merge(
+    {
+      Project   = var.project
+      ManagedBy = "terraform"
+      Module    = "bastion"
+    },
+    var.additional_tags...
+  )
 }
 
-data "aws_ssm_parameter" "bastion_ami" {
-  count = var.enable_bastion_host ? 1 : 0
-
+data "aws_ssm_parameter" "ami" {
   name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64"
 }
 
-data "aws_iam_policy_document" "bastion_assume_role" {
-  count = var.enable_bastion_host ? 1 : 0
+################################################################################
+# IAM: SSM access plus eks:DescribeCluster (for `aws eks update-kubeconfig`)
+################################################################################
 
+data "aws_iam_policy_document" "assume_role" {
   statement {
     actions = ["sts:AssumeRole"]
 
@@ -30,80 +46,72 @@ data "aws_iam_policy_document" "bastion_assume_role" {
   }
 }
 
-resource "aws_iam_role" "bastion" {
-  count = var.enable_bastion_host ? 1 : 0
-
-  name_prefix        = "${substr(local.cluster_name, 0, 24)}-bastion-"
-  description        = "EKS ${local.cluster_name} bastion instance role (cluster-admin via access entry)"
-  assume_role_policy = data.aws_iam_policy_document.bastion_assume_role[0].json
+resource "aws_iam_role" "this" {
+  name_prefix        = "${substr(var.cluster_name, 0, 24)}-bastion-"
+  description        = "EKS ${var.cluster_name} bastion instance role (cluster-admin via access entry)"
+  assume_role_policy = data.aws_iam_policy_document.assume_role.json
 
   tags = local.default_tags
 }
 
-resource "aws_iam_role_policy_attachment" "bastion_ssm" {
-  count = var.enable_bastion_host ? 1 : 0
-
-  role       = aws_iam_role.bastion[0].name
+resource "aws_iam_role_policy_attachment" "ssm" {
+  role       = aws_iam_role.this.name
   policy_arn = "arn:${local.partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
-data "aws_iam_policy_document" "bastion_eks" {
-  count = var.enable_bastion_host ? 1 : 0
-
+data "aws_iam_policy_document" "eks" {
   statement {
     sid       = "DescribeCluster"
     actions   = ["eks:DescribeCluster"]
-    resources = [aws_eks_cluster.this.arn]
+    resources = [var.cluster_arn]
   }
 }
 
-resource "aws_iam_role_policy" "bastion_eks" {
-  count = var.enable_bastion_host ? 1 : 0
-
+resource "aws_iam_role_policy" "eks" {
   name   = "eks-describe-cluster"
-  role   = aws_iam_role.bastion[0].id
-  policy = data.aws_iam_policy_document.bastion_eks[0].json
+  role   = aws_iam_role.this.id
+  policy = data.aws_iam_policy_document.eks.json
 }
 
-resource "aws_iam_instance_profile" "bastion" {
-  count = var.enable_bastion_host ? 1 : 0
-
-  name_prefix = "${substr(local.cluster_name, 0, 24)}-bastion-"
-  role        = aws_iam_role.bastion[0].name
+resource "aws_iam_instance_profile" "this" {
+  name_prefix = "${substr(var.cluster_name, 0, 24)}-bastion-"
+  role        = aws_iam_role.this.name
 
   tags = local.default_tags
 }
 
-resource "aws_eks_access_entry" "bastion" {
-  count = var.enable_bastion_host ? 1 : 0
+################################################################################
+# Cluster access: the bastion's own access entry (cluster-admin)
+################################################################################
 
-  cluster_name  = aws_eks_cluster.this.name
-  principal_arn = aws_iam_role.bastion[0].arn
+resource "aws_eks_access_entry" "this" {
+  cluster_name  = var.cluster_name
+  principal_arn = aws_iam_role.this.arn
   type          = "STANDARD"
 
   tags = local.default_tags
 }
 
-resource "aws_eks_access_policy_association" "bastion" {
-  count = var.enable_bastion_host ? 1 : 0
-
-  cluster_name  = aws_eks_cluster.this.name
-  principal_arn = aws_eks_access_entry.bastion[0].principal_arn
-  policy_arn    = local.cluster_admin_policy_arn
+resource "aws_eks_access_policy_association" "admin" {
+  cluster_name  = var.cluster_name
+  principal_arn = aws_eks_access_entry.this.principal_arn
+  policy_arn    = "arn:${local.partition}:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
 
   access_scope {
     type = "cluster"
   }
 }
 
-resource "aws_security_group" "bastion" {
-  count = var.enable_bastion_host ? 1 : 0
+################################################################################
+# Network: no inbound; HTTPS out; Kubernetes API reachable from the bastion
+################################################################################
 
-  name_prefix = "${local.cluster_name}-bastion-"
+resource "aws_security_group" "this" {
+  name_prefix = "${local.name}-"
   description = "EKS bastion: no inbound; HTTPS egress for SSM, EKS API and tool downloads."
   vpc_id      = var.vpc_id
 
-  tags = merge(local.default_tags, { Name = "${local.cluster_name}-bastion-sg" })
+  tags = merge(local.default_tags, { Name = "${local.name}-sg" })
 
   lifecycle {
     create_before_destroy = true
@@ -111,10 +119,8 @@ resource "aws_security_group" "bastion" {
 }
 
 #trivy:ignore:AVD-AWS-0104 Bastion needs HTTPS egress through NAT to download kubectl/helm; no inbound access exists.
-resource "aws_vpc_security_group_egress_rule" "bastion_https" {
-  count = var.enable_bastion_host ? 1 : 0
-
-  security_group_id = aws_security_group.bastion[0].id
+resource "aws_vpc_security_group_egress_rule" "https" {
+  security_group_id = aws_security_group.this.id
   description       = "HTTPS egress (SSM, EKS API, package and tool downloads)"
   cidr_ipv4         = "0.0.0.0/0"
   from_port         = 443
@@ -125,11 +131,9 @@ resource "aws_vpc_security_group_egress_rule" "bastion_https" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "cluster_from_bastion" {
-  count = var.enable_bastion_host ? 1 : 0
-
-  security_group_id            = aws_eks_cluster.this.vpc_config[0].cluster_security_group_id
+  security_group_id            = var.cluster_security_group_id
   description                  = "Kubernetes API access from the bastion host"
-  referenced_security_group_id = aws_security_group.bastion[0].id
+  referenced_security_group_id = aws_security_group.this.id
   from_port                    = 443
   to_port                      = 443
   ip_protocol                  = "tcp"
@@ -137,23 +141,25 @@ resource "aws_vpc_security_group_ingress_rule" "cluster_from_bastion" {
   tags = local.default_tags
 }
 
-resource "aws_instance" "bastion" {
-  count = var.enable_bastion_host ? 1 : 0
+################################################################################
+# Instance
+################################################################################
 
-  ami                         = data.aws_ssm_parameter.bastion_ami[0].value
-  instance_type               = local.bastion_instance_types[var.bastion_instance_size]
-  subnet_id                   = var.subnet_ids[0]
-  vpc_security_group_ids      = [aws_security_group.bastion[0].id]
-  iam_instance_profile        = aws_iam_instance_profile.bastion[0].name
+resource "aws_instance" "this" {
+  ami                         = data.aws_ssm_parameter.ami.value
+  instance_type               = local.instance_types[var.instance_size]
+  subnet_id                   = var.subnet_id
+  vpc_security_group_ids      = [aws_security_group.this.id]
+  iam_instance_profile        = aws_iam_instance_profile.this.name
   associate_public_ip_address = false
   monitoring                  = true
   ebs_optimized               = true
 
-  user_data = templatefile("${path.module}/templates/bastion_user_data.sh.tftpl", {
-    cluster_name       = aws_eks_cluster.this.name
+  user_data = templatefile("${path.module}/templates/user_data.sh.tftpl", {
+    cluster_name       = var.cluster_name
     region             = local.region
     kubernetes_version = var.kubernetes_version
-    helm_version       = var.bastion_helm_version
+    helm_version       = var.helm_version
   })
   user_data_replace_on_change = true
 
@@ -170,17 +176,19 @@ resource "aws_instance" "bastion" {
     delete_on_termination = true
   }
 
-  tags        = merge(local.default_tags, { Name = "${local.cluster_name}-bastion" })
-  volume_tags = merge(local.default_tags, { Name = "${local.cluster_name}-bastion" })
+  tags        = merge(local.default_tags, { Name = local.name })
+  volume_tags = merge(local.default_tags, { Name = local.name })
 
   lifecycle {
     # New AL2023 AMIs are published regularly; don't replace the bastion on every apply. Patch in place via dnf.
     ignore_changes = [ami]
   }
 
+  # The boot script calls `aws eks update-kubeconfig`, which needs the access entry and API reachability first.
   depends_on = [
-    aws_iam_role_policy_attachment.bastion_ssm,
-    aws_eks_access_policy_association.bastion,
+    aws_iam_role_policy_attachment.ssm,
+    aws_iam_role_policy.eks,
+    aws_eks_access_policy_association.admin,
     aws_vpc_security_group_ingress_rule.cluster_from_bastion,
   ]
 }

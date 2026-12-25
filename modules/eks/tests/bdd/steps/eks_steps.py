@@ -152,9 +152,9 @@ def given_schedule(
     }
 
 
-@step(r"the bastion host is disabled")
-def given_bastion_disabled(ctx: ScenarioContext) -> None:
-    ctx.variables["enable_bastion_host"] = False
+@step(r'node AMI releases "([^"]+)" for cpu and "([^"]+)" for gpu')
+def given_ami_releases(ctx: ScenarioContext, cpu: str, gpu: str) -> None:
+    ctx.variables["ami_release_versions"] = {"cpu": cpu, "gpu": gpu}
 
 
 @step(r'admin principals "([^"]*)"')
@@ -217,24 +217,23 @@ def then_schedule(ctx: ScenarioContext, name: str, up: str, up_cron: str, down: 
     )
 
 
-@step(r"a private SSM-only bastion should be the only cluster admin")
-def then_bastion_only_admin(ctx: ScenarioContext) -> None:
+@step(r"no identity should be a cluster admin by default")
+def then_no_default_admin(ctx: ScenarioContext) -> None:
     ctx.assertions.append(
         (
-            "length(aws_instance.bastion) == 1 && aws_instance.bastion[0].associate_public_ip_address == false "
-            f'&& length(aws_eks_access_entry.admin) == 0 && aws_eks_access_policy_association.bastion[0].policy_arn == "{ADMIN_POLICY}" '
+            "length(aws_eks_access_entry.admin) == 0 "
             "&& aws_eks_cluster.this.access_config[0].bootstrap_cluster_creator_admin_permissions == false",
-            "Only the bastion instance role may be cluster admin by default.",
+            "Neither the Terraform identity nor anyone else may be cluster admin unless granted explicitly.",
         )
     )
 
 
-@step(r'"([^"]+)" should be a cluster admin and no bastion should exist')
+@step(r'"([^"]+)" should be a cluster admin')
 def then_principal_admin(ctx: ScenarioContext, arn: str) -> None:
     ctx.assertions.append(
         (
-            f'length(aws_instance.bastion) == 0 && aws_eks_access_policy_association.admin["{arn}"].policy_arn == "{ADMIN_POLICY}"',
-            f"{arn} must be cluster admin and no bastion may exist.",
+            f'aws_eks_access_policy_association.admin["{arn}"].policy_arn == "{ADMIN_POLICY}"',
+            f"{arn} must be cluster admin.",
         )
     )
 
@@ -243,13 +242,13 @@ def then_principal_admin(ctx: ScenarioContext, arn: str) -> None:
 def then_pull_through(ctx: ScenarioContext, prefix: str) -> None:
     ctx.assertions.append(
         (
-            f'aws_ecr_pull_through_cache_rule.ecr_public[0].upstream_registry_url == "public.ecr.aws" && aws_ecr_pull_through_cache_rule.ecr_public[0].ecr_repository_prefix == "{prefix}" '
+            f'length(aws_iam_role_policy.node_pull_through_cache) == 1 '
             f'&& output.ecr_pull_through_cache_registry == "{ctx.account_id}.dkr.ecr.{ctx.region}.amazonaws.com/{prefix}"',
-            "Pull-through cache for public.ecr.aws is missing or misconfigured.",
+            "Nodes must be allowed to use the account's public.ecr.aws pull-through cache.",
         )
     )
 
 
-@step(r"the plan should be rejected for invalid (node_groups|admin_principal_arns)")
+@step(r"the plan should be rejected for invalid (node_groups|admin_principal_arns|ami_release_versions)")
 def then_rejected(ctx: ScenarioContext, var_name: str) -> None:
     ctx.expect_failures.append(f"var.{var_name}")

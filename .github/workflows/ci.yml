@@ -16,6 +16,21 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Tool versions; Renovate bumps them (see renovate.json). Actions are pinned to commit SHAs.
+env:
+  # renovate: datasource=github-releases depName=hashicorp/terraform extractVersion=^v(?<version>.+)$
+  TERRAFORM_VERSION: "1.15.8"
+  # renovate: datasource=github-releases depName=terraform-linters/tflint
+  TFLINT_VERSION: v0.47.0
+  # renovate: datasource=github-releases depName=terraform-docs/terraform-docs
+  TERRAFORM_DOCS_VERSION: v0.20.0
+  # renovate: datasource=github-releases depName=yannh/kubeconform
+  KUBECONFORM_VERSION: v0.7.0
+  # renovate: datasource=github-releases depName=aquasecurity/trivy
+  TRIVY_VERSION: v0.70.0
+  # renovate: datasource=pypi depName=checkov
+  CHECKOV_VERSION: "3.4.17"
+
 jobs:
   lint-and-validate:
     name: Format, Lint & Validate
@@ -23,48 +38,44 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
-          terraform_version: "1.15.8"
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
           terraform_wrapper: false
 
-      - name: Check Terraform formatting
-        run: terraform fmt -check -recursive
-
       - name: Setup TFLint
-        uses: terraform-linters/setup-tflint@v6
+        uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
         with:
-          tflint_version: v0.47.0
+          tflint_version: ${{ env.TFLINT_VERSION }}
 
-      - name: Run TFLint
+      - name: Install terraform-docs
         run: |
-          tflint --chdir=modules/network --config="$GITHUB_WORKSPACE/.tflint.hcl"
-          tflint --chdir=modules/eks --config="$GITHUB_WORKSPACE/.tflint.hcl"
-          tflint --chdir=environments/dev --config="$GITHUB_WORKSPACE/.tflint.hcl"
+          cd "$RUNNER_TEMP"
+          base="https://github.com/terraform-docs/terraform-docs/releases/download/$TERRAFORM_DOCS_VERSION"
+          archive="terraform-docs-$TERRAFORM_DOCS_VERSION-linux-amd64.tar.gz"
+          curl -fsSLO "$base/$archive"
+          curl -fsSLO "$base/terraform-docs-$TERRAFORM_DOCS_VERSION.sha256sum"
+          grep " $archive\$" "terraform-docs-$TERRAFORM_DOCS_VERSION.sha256sum" | sha256sum --check
+          tar -xzf "$archive" terraform-docs
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
-      - name: Initialize and validate Terraform
-        run: |
-          terraform -chdir=modules/network init -backend=false
-          terraform -chdir=modules/network validate
-          terraform -chdir=modules/eks init -backend=false
-          terraform -chdir=modules/eks validate
-          terraform -chdir=environments/dev init -backend=false
-          terraform -chdir=environments/dev validate
+      - name: Check Terraform formatting
+        run: make fmt-check
+
+      - name: Initialize (root stacks with -lockfile=readonly)
+        run: make init
+
+      - name: Validate
+        run: make validate
+
+      - name: Lint
+        run: make lint
 
       - name: Verify module docs are up to date
-        uses: terraform-docs/gh-actions@v1
-        with:
-          working-dir: modules/network,modules/eks
-          output-file: README.md
-          output-method: inject
-          fail-on-diff: "true"
-
-      - name: Show module docs drift
-        if: failure()
-        run: git diff HEAD -- 'modules/*/README.md'
+        run: make docs-check
 
   unit-and-bdd-tests:
     name: Unit & BDD Tests
@@ -72,50 +83,41 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
-          terraform_version: "1.15.8"
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
           terraform_wrapper: false
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
-      - name: Initialize modules
-        run: |
-          terraform -chdir=modules/network init -backend=false
-          terraform -chdir=modules/eks init -backend=false
+      - name: Install shellcheck
+        run: command -v shellcheck >/dev/null || sudo apt-get install -y shellcheck
+
+      - name: Initialize
+        run: make init
 
       - name: Run Terraform unit tests
-        run: |
-          terraform -chdir=modules/network test
-          terraform -chdir=modules/eks test
+        run: make test-unit
 
       - name: Run BDD tests
-        run: |
-          python3 modules/network/tests/bdd/run_bdd.py
-          python3 modules/eks/tests/bdd/run_bdd.py
+        run: make test-bdd
 
-      - name: Test bastion bootstrap script
-        run: |
-          command -v shellcheck >/dev/null || sudo apt-get install -y shellcheck
-          shellcheck --version | head -2
-          modules/eks/tests/bastion/test_user_data.sh
+      - name: Test bastion bootstrap and lint k8s scripts
+        run: make test-scripts
 
   kubernetes-manifests:
     name: Kubernetes Manifests
     runs-on: ubuntu-latest
 
-    env:
-      KUBECONFORM_VERSION: v0.7.0
-
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install kubeconform
         run: |
@@ -127,10 +129,7 @@ jobs:
           tar -xzf kubeconform-linux-amd64.tar.gz kubeconform
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
-      - name: Lint scripts
-        run: shellcheck k8s/deploy.sh k8s/upload-model.sh
-
-      - name: Render and validate manifests
+      - name: Render and validate every overlay (kubectl kustomize is preinstalled on the runner)
         run: make test-k8s
 
   security:
@@ -139,21 +138,21 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Trivy IaC misconfiguration and secret scan
-        uses: aquasecurity/trivy-action@v0.36.0
+      - name: Setup Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          scan-type: fs
-          scan-ref: .
-          scanners: misconfig,secret
-          severity: MEDIUM,HIGH,CRITICAL
-          exit-code: "1"
-          trivy-config: trivy.yaml
+          version: ${{ env.TRIVY_VERSION }}
+          cache: true
 
-      - name: Checkov IaC policy scan
-        uses: bridgecrewio/checkov-action@v12.3143.0
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
-          directory: .
-          config_file: .checkov.yml
-          soft_fail: false
+          python-version: "3.12"
+
+      - name: Install Checkov
+        run: pip install "checkov==$CHECKOV_VERSION"
+
+      - name: Trivy and Checkov scans
+        run: make security

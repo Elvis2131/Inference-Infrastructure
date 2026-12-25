@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Objects shared by every environment. ACCOUNT_ID, AWS_REGION_NAME and MODEL_BUCKET are placeholders that
+# deploy.sh substitutes after rendering, so no account-specific value is committed.
+resources:
+  - nvidia-device-plugin/namespace.yaml
+  - nvidia-device-plugin/daemonset.yaml
+  - vllm/namespace.yaml
+  - vllm/serviceaccount.yaml
+  - vllm/deployment.yaml
+  - vllm/service.yaml

@@ -80,9 +80,6 @@ run "default_friendly_configuration" {
       "eks-auth",
       "ec2",
       "sts",
-      "logs",
-      "elasticloadbalancing",
-      "autoscaling",
       "ssm",
       "ssmmessages",
       "ec2messages"
@@ -202,9 +199,6 @@ run "append_extra_vpc_endpoints_to_defaults" {
       "eks-auth",
       "ec2",
       "sts",
-      "logs",
-      "elasticloadbalancing",
-      "autoscaling",
       "ssm",
       "ssmmessages",
       "ec2messages",
@@ -427,4 +421,23 @@ run "reject_private_cidr_outside_vpc" {
   }
 
   expect_failures = [aws_subnet.private]
+}
+
+run "s3_gateway_only_when_nat_provides_egress" {
+  command = plan
+
+  variables {
+    enable_default_vpc_endpoints = false
+    vpc_endpoints                = ["s3"]
+  }
+
+  assert {
+    condition     = length(aws_vpc_endpoint.s3_gateway) == 1 && length(aws_vpc_endpoint.interface) == 0
+    error_message = "vpc_endpoints = [\"s3\"] without the defaults must create only the S3 gateway endpoint."
+  }
+
+  assert {
+    condition     = length(aws_security_group.vpc_endpoints) == 0
+    error_message = "No endpoint security group may be created when there are no interface endpoints."
+  }
 }

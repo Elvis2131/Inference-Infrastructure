@@ -6,7 +6,7 @@ metadata:
   labels:
     app.kubernetes.io/name: vllm
 spec:
-  replicas: 2
+  replicas: 1 # set per overlay
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -47,10 +47,11 @@ spec:
       terminationGracePeriodSeconds: 60
       containers:
         - name: vllm
-          image: ACCOUNT_ID.dkr.ecr.eu-north-1.amazonaws.com/ecr-public/deep-learning-containers/vllm:0.34.0-gpu-py312-cu130-ubuntu24.04-ec2-v1.2-2026-12-07-21-43-02
+          image: ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/ecr-public/deep-learning-containers/vllm:0.34.0-gpu-py312-cu130-ubuntu24.04-ec2-v1.2-2026-12-07-21-43-02@sha256:fccfe8cc94ac3a1d5da6559ec0c2de33a3967f86528153966086bf04c61e09dd
           imagePullPolicy: IfNotPresent
           args:
-            - s3://MODEL_BUCKET/models/Qwen2.5-1.5B-Instruct
+            # s3://<bucket>/models/<name>/<Hugging Face commit SHA>/, as uploaded by k8s/upload-model.sh
+            - s3://MODEL_BUCKET/models/Qwen2.5-1.5B-Instruct/989aa7980e4cf806f80c7fef2b1adb7bc71aa306
             - --load-format=runai_streamer
             - --served-model-name=qwen2.5-1.5b-instruct
             - --host=0.0.0.0
