@@ -2,7 +2,7 @@ locals {
   # T-shirt size -> instance types. Every type in a list has the same GPU; CPU and memory may be larger in later
   # entries, so size pod requests for the first (smallest) entry. ON_DEMAND groups use the first entry; SPOT groups
   # use the whole list for capacity diversity. Every type must be offered in each node subnet's AZ
-  # (e.g. g5 is not offered in eu-north-1a, and g6 is not offered in us-east-1e).
+  # (offerings differ per zone; check by zone ID with `aws ec2 describe-instance-type-offerings --location-type availability-zone-id`).
   instance_size_map = {
     cpu = {
       small  = ["m7g.large", "m6g.large"]     # 2 vCPU,  8 GiB  (Graviton / arm64)

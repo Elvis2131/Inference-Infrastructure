@@ -10,35 +10,30 @@ Root stack for resources that exist **once per AWS account and region** and are 
 
 ## Usage
 
-Apply this stack before any environment; environments read its outputs through `terraform_remote_state`.
+Apply this stack before any environment; environments read its outputs from the shared state bucket through `terraform_remote_state`.
 
 ```sh
 cd account
+
+# Once per account: the S3 bucket for every stack's state (versioned, encrypted, TLS only; S3 lock files, no DynamoDB)
+./create-state-bucket.sh --bucket <state-bucket> --region us-east-1 --profile inference
+
+cp backend.hcl.example backend.hcl             # set bucket (key account/terraform.tfstate)
 cp terraform.tfvars.example terraform.tfvars   # set monthly_budget_usd and budget_alert_emails
-terraform init
+terraform init -backend-config=backend.hcl
 terraform apply
 ```
 
+If you already have local state for this stack, `terraform init -backend-config=backend.hcl -migrate-state` copies it to S3.
+
 Each address in `budget_alert_emails` gets an email from AWS asking it to confirm the subscription. No alerts are delivered until it is confirmed.
-
-## Moving existing resources here
-
-Up to this change, the ECR cache rule and the Network Flow Monitor scope were created by `modules/eks`. `environments/dev/moves.tf` drops them from the dev state without destroying them (`removed` blocks). If they exist in your account, import them here **before** applying dev:
-
-```sh
-terraform import aws_ecr_pull_through_cache_rule.ecr_public ecr-public
-terraform import aws_networkflowmonitor_scope.this <scope-id>    # aws networkflowmonitor list-scopes
-terraform plan                                                   # expect no destroy and no replacement
-```
-
-Import blocks are not used, because they fail when the object does not exist, which is the case for a fresh account.
 
 <!-- BEGIN_TF_DOCS -->
 ## Requirements
 
 | Name | Version |
 |------|---------|
-| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.9.0 |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.11.0 |
 | <a name="requirement_aws"></a> [aws](#requirement\_aws) | ~> 6.21 |
 
 ## Providers

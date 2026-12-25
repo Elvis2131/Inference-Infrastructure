@@ -4,6 +4,9 @@ data "aws_availability_zones" "available" {
   count = length(var.availability_zones) == 0 ? 1 : 0
   state = "available"
 
+  # Zone IDs are the same in every account; zone names (letters) are mapped per account.
+  exclude_zone_ids = var.excluded_availability_zone_ids
+
   # Allowlist zone names so the result set cannot silently grow when AWS adds an AZ (CKV_AWS_394).
   filter {
     name   = "zone-name"

@@ -108,7 +108,7 @@ jobs:
       - name: Run BDD tests
         run: make test-bdd
 
-      - name: Test bastion bootstrap and lint k8s scripts
+      - name: Test bastion bootstrap and lint scripts
         run: make test-scripts
 
   kubernetes-manifests:

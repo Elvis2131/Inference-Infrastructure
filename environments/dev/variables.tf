@@ -10,6 +10,17 @@ variable "aws_region" {
   default     = "us-east-1"
 }
 
+variable "state_bucket" {
+  description = "S3 bucket holding the Terraform state (the same bucket as in backend.hcl); dev reads the account stack's outputs from it."
+  type        = string
+}
+
+variable "state_bucket_region" {
+  description = "Region of state_bucket. Null means aws_region."
+  type        = string
+  default     = null
+}
+
 variable "project" {
   description = "Project name used as the resource name prefix and the EKS cluster name."
   type        = string
@@ -31,9 +42,15 @@ variable "additional_tags" {
 # --- Network (module.network) ---
 
 variable "network_allowed_availability_zone_suffixes" {
-  description = "AZ suffixes the subnets may use. The default fits us-east-1: us-east-1e is excluded (EKS does not support it and it has no g6 instances)."
+  description = "AZ name suffixes the subnets may use (pins the zone set so new AZs are never picked up implicitly). The default covers every us-east-1 zone."
   type        = list(string)
-  default     = ["a", "b", "c", "d", "f"]
+  default     = ["a", "b", "c", "d", "e", "f"]
+}
+
+variable "network_excluded_availability_zone_ids" {
+  description = "Zone IDs the subnets must never use. Zone IDs are the same in every account, zone letters are not. The default excludes use1-az3, which EKS does not support in us-east-1."
+  type        = list(string)
+  default     = ["use1-az3"]
 }
 
 # --- EKS (module.eks) ---

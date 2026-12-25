@@ -125,6 +125,18 @@ variable "allowed_availability_zone_suffixes" {
   }
 }
 
+variable "excluded_availability_zone_ids" {
+  description = "Zone IDs (e.g. \"use1-az3\") never used for automatic AZ selection. Use IDs, not names: names map to different physical zones in each account, IDs do not. Example: EKS does not support use1-az3 in us-east-1."
+  type        = list(string)
+  default     = []
+  nullable    = false
+
+  validation {
+    condition     = alltrue([for id in var.excluded_availability_zone_ids : can(regex("^[a-z]+[0-9]+-az[0-9]+$", id))])
+    error_message = "excluded_availability_zone_ids must contain zone IDs such as use1-az3."
+  }
+}
+
 variable "vpc_cidr" {
   description = "Optional explicit IPv4 CIDR block for the VPC. Derived automatically from estimated_resources when null."
   type        = string

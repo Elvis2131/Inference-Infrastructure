@@ -1,5 +1,10 @@
 terraform {
-  required_version = ">= 1.9.0"
+  # 1.11+ for S3 native state locking (use_lockfile), so no DynamoDB table is needed.
+  required_version = ">= 1.11.0"
+
+  # Partial configuration: bucket, key, region and locking come from backend.hcl (git-ignored; see backend.hcl.example).
+  #   terraform init -backend-config=backend.hcl
+  backend "s3" {}
 
   required_providers {
     aws = {

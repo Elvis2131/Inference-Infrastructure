@@ -20,6 +20,13 @@ mock_provider "aws" {
     }
   }
 
+  override_data {
+    target = data.aws_s3_bucket.this
+    values = {
+      bucket_region = "us-east-1"
+    }
+  }
+
   mock_data "aws_iam_policy_document" {
     defaults = {
       json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
@@ -138,4 +145,17 @@ run "reject_prefix_without_trailing_slash" {
   }
 
   expect_failures = [var.prefix]
+}
+
+run "reject_bucket_in_another_region" {
+  command = plan
+
+  override_data {
+    target = data.aws_s3_bucket.this
+    values = {
+      bucket_region = "eu-north-1"
+    }
+  }
+
+  expect_failures = [aws_eks_pod_identity_association.this]
 }
