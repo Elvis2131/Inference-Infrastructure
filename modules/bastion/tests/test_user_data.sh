@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for templates/bastion_user_data.sh.tftpl.
+# Tests for templates/user_data.sh.tftpl.
 #
 # 1. Renders the template with Terraform's templatefile() (same as the module does).
 # 2. Static checks: bash -n and shellcheck (shellcheck is required when CI=true).
@@ -9,10 +9,10 @@
 #      - the three bootstrap steps run in parallel
 #      - a failed download or checksum fails the bootstrap and names the failed step
 #
-# Usage: modules/eks/tests/bastion/test_user_data.sh   (requires terraform; module need not be initialised)
+# Usage: modules/bastion/tests/test_user_data.sh   (requires terraform; module need not be initialised)
 set -euo pipefail
 
-MODULE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+MODULE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STUB_DELAY=1 # seconds each stubbed network call takes
 
 WORK="$(mktemp -d)"
@@ -26,7 +26,7 @@ check() { if eval "$2"; then ok "$1"; else ko "$1"; fi; }
 
 # --------------------------------------------------------------------------- render
 render() {
-  echo 'templatefile("templates/bastion_user_data.sh.tftpl", {cluster_name = "inference-test", region = "eu-north-1", kubernetes_version = "1.37", helm_version = "v4.3.3"})' |
+  echo 'templatefile("templates/user_data.sh.tftpl", {cluster_name = "inference-test", region = "eu-north-1", kubernetes_version = "1.37", helm_version = "v4.3.3"})' |
     terraform -chdir="$MODULE_DIR" console |
     sed -e '1{/^<<EOT$/d;}' -e '${/^EOT$/d;}'
 }

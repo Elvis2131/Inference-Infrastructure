@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Prod: two vLLM replicas spread across zones, kept on the On-Demand GPU baseline where possible (Spot node groups
+# add burst capacity), and a PodDisruptionBudget so drains never take every replica down at once.
+resources:
+  - ../../base
+  - poddisruptionbudget.yaml
+
+replicas:
+  - name: vllm
+    count: 2
+
+patches:
+  - path: prefer-on-demand.yaml
+    target:
+      kind: Deployment
+      name: vllm

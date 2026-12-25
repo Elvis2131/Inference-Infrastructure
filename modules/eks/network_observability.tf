@@ -1,12 +1,13 @@
 ################################################################################
 # Container Network Observability (CloudWatch Network Flow Monitor)
 #
-# Three parts, all created only when enable_network_observability is true:
+# Created only when enable_network_observability is true:
 #   - the aws-network-flow-monitoring-agent add-on: a DaemonSet on every node, GPU nodes included,
 #     that reports pod-level TCP flows (bytes, retransmissions, timeouts)
-#   - a scope covering this account in this region
-#   - a monitor for this cluster's traffic, which feeds the service map, flow table and
-#     performance metrics on the cluster's Observability > Network tab in the EKS console
+#   - a monitor for this cluster's traffic, which feeds the service map, flow table and performance metrics on the
+#     cluster's Observability > Network tab in the EKS console
+# The monitor lives in the account's scope (network_flow_monitor_scope_arn). The scope is created once per account and
+# region in account/, so a second cluster reuses it instead of creating another.
 ################################################################################
 
 locals {
@@ -35,6 +36,7 @@ resource "aws_eks_addon" "network_flow_monitor" {
 
   cluster_name                = aws_eks_cluster.this.name
   addon_name                  = "aws-network-flow-monitoring-agent"
+  addon_version               = var.addon_versions["aws-network-flow-monitoring-agent"]
   resolve_conflicts_on_create = "OVERWRITE"
   resolve_conflicts_on_update = "OVERWRITE"
 
@@ -61,29 +63,11 @@ resource "aws_eks_addon" "network_flow_monitor" {
   ]
 }
 
-resource "aws_networkflowmonitor_scope" "this" {
-  count = local.network_observability_count
-
-  target {
-    region = local.region
-
-    target_identifier {
-      target_type = "ACCOUNT"
-
-      target_id {
-        account_id = local.account_id
-      }
-    }
-  }
-
-  tags = merge(local.default_tags, { Name = "${local.cluster_name}-nfm" })
-}
-
 resource "aws_networkflowmonitor_monitor" "this" {
   count = local.network_observability_count
 
   monitor_name = "${local.cluster_name}-monitor"
-  scope_arn    = aws_networkflowmonitor_scope.this[0].scope_arn
+  scope_arn    = var.network_flow_monitor_scope_arn
 
   local_resource {
     type       = "AWS::EKS::Cluster"

@@ -1,0 +1,11 @@
+# Prefer On-Demand GPU nodes (the always-on baseline); Spot node groups only add burst capacity.
+- op: add
+  path: /spec/template/spec/affinity/nodeAffinity
+  value:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 50
+        preference:
+          matchExpressions:
+            - key: eks.amazonaws.com/capacityType
+              operator: In
+              values: ["ON_DEMAND"]

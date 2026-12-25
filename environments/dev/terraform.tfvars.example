@@ -1,5 +1,7 @@
+# Copy to terraform.tfvars (git-ignored) and adjust. Fixed dev choices are in main.tf; apply account/ first.
+
 # --- Shared ---
-aws_region  = "eu-north-1"
+aws_region  = "us-east-1"
 project     = "inference-dev"
 environment = "dev"
 
@@ -9,32 +11,12 @@ additional_tags = [
 ]
 
 # --- Network (module.network) ---
-network_estimated_resources  = 200
-network_vpc_cidr             = null # derived from network_estimated_resources
-network_public_subnet_count  = 2
-network_private_subnet_count = 2
-network_public_subnet_cidrs  = []
-network_private_subnet_cidrs = []
-
-network_availability_zones                 = [] # auto-select
-network_allowed_availability_zone_suffixes = ["a", "b", "c", "d", "e", "f"]
-
-network_enable_nat_gateway      = true
-network_single_nat_gateway      = true
-network_map_public_ip_on_launch = false
-
-network_enable_default_vpc_endpoints     = true
-network_vpc_endpoints                    = []
-network_vpc_endpoint_allowed_cidr_blocks = null # VPC CIDR
+network_allowed_availability_zone_suffixes = ["a", "b", "c", "d", "f"] # no us-east-1e: unsupported by EKS, no g6
 
 # --- EKS (module.eks) ---
-eks_kubernetes_version = "1.37"
 
 # Control plane logs are off in dev to save cost; set to true temporarily when debugging.
-eks_enable_cloudwatch_logs       = false
-eks_cluster_log_types            = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
-eks_cluster_log_retention_days   = 365
-eks_kms_key_deletion_window_days = 7
+eks_enable_cloudwatch_logs = false
 
 eks_node_groups = {
   system = { type = "cpu", size = "small", min = 2, max = 3, desired = 2 }
@@ -42,7 +24,7 @@ eks_node_groups = {
     type          = "gpu"
     size          = "small" # g6.xlarge / g6.2xlarge (1x 24 GB L4 GPU)
     capacity_type = "SPOT"
-    per_az        = true # one node group per availability zone; sizes below are per zone
+    per_az        = false # one node group across the AZs: Spot capacity can come from any of them
     min           = 0
     max           = 1
     desired       = 0
@@ -54,23 +36,23 @@ eks_node_groups = {
   }
 }
 
-eks_enable_bastion_host   = true
-eks_bastion_instance_size = "small"
-eks_bastion_helm_version  = "v4.3.3"
-# Required only when eks_enable_bastion_host = false:
+# Admins in addition to the bastion's role:
 # eks_admin_principal_arns = ["arn:aws:iam::<account-id>:role/<admin-role>"]
-
-eks_enable_ecr_pull_through_cache = true
-eks_ecr_pull_through_cache_prefix = "ecr-public"
 
 # Pod network traffic (service map, flows, retransmissions) on the cluster's Observability > Network tab.
 eks_enable_network_observability = true
 
-# Read-only access for the vLLM pods to an existing model bucket; vLLM reads s3://<bucket>/<prefix><model>/.
-eks_enable_model_weights_from_s3         = true
-eks_model_weights_bucket                 = "<your-model-bucket>"
-eks_model_weights_prefix                 = "models/"
-eks_model_weights_reader_namespace       = "inference"
-eks_model_weights_reader_service_account = "vllm"
+# --- Model access (module.model_access) ---
+# Existing bucket; vLLM reads s3://<bucket>/models/<model>/<commit-sha>/.
+model_access_bucket = "<your-model-bucket>"
 # Only when the bucket uses SSE-KMS:
-# eks_model_weights_kms_key_arn = "arn:aws:kms:eu-north-1:<account-id>:key/<key-id>"
+# model_access_kms_key_arn = "arn:aws:kms:us-east-1:<account-id>:key/<key-id>"
+
+# --- Prod reference (no prod environment yet) ---
+# Prod GPUs: an On-Demand baseline that is always there, plus Spot for burst. Pair with the prod Kustomize overlay,
+# which prefers On-Demand nodes and keeps a PodDisruptionBudget.
+# eks_node_groups = {
+#   system       = { type = "cpu", size = "medium", min = 2, max = 4, desired = 2 }
+#   gpu-baseline = { type = "gpu", size = "small", capacity_type = "ON_DEMAND", per_az = true, min = 1, max = 1, desired = 1 }
+#   gpu-burst    = { type = "gpu", size = "small", capacity_type = "SPOT", min = 0, max = 4, desired = 0 }
+# }

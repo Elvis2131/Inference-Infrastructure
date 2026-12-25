@@ -22,6 +22,61 @@ variable "kubernetes_version" {
   }
 }
 
+variable "addon_versions" {
+  description = <<-EOT
+    Exact EKS add-on versions. Defaults are AWS's default versions for Kubernetes 1.37 (aws eks describe-addon-versions
+    --kubernetes-version 1.37); change them together with kubernetes_version. Every add-on the module installs needs an entry.
+  EOT
+  type        = map(string)
+  default = {
+    "vpc-cni"                           = "v1.23.3-eksbuild.2"
+    "kube-proxy"                        = "v1.37.0-eksbuild.45"
+    "eks-pod-identity-agent"            = "v1.4.1-eksbuild.3"
+    "coredns"                           = "v1.14.7-eksbuild.42"
+    "aws-ebs-csi-driver"                = "v1.70.0-eksbuild.1"
+    "aws-network-flow-monitoring-agent" = "v1.1.9-eksbuild.3"
+  }
+  nullable = false
+
+  validation {
+    condition = alltrue([
+      for name in ["vpc-cni", "kube-proxy", "eks-pod-identity-agent", "coredns", "aws-ebs-csi-driver", "aws-network-flow-monitoring-agent"] :
+      can(regex("^v[0-9]+\\.[0-9]+\\.[0-9]+-eksbuild\\.[0-9]+$", var.addon_versions[name]))
+    ])
+    error_message = "addon_versions must give a version like v1.23.3-eksbuild.2 for vpc-cni, kube-proxy, eks-pod-identity-agent, coredns, aws-ebs-csi-driver and aws-network-flow-monitoring-agent."
+  }
+
+  validation {
+    condition     = startswith(lookup(var.addon_versions, "kube-proxy", ""), "v${var.kubernetes_version}.")
+    error_message = "addon_versions[\"kube-proxy\"] must match kubernetes_version (v<kubernetes_version>.x-eksbuild.y)."
+  }
+}
+
+variable "ami_release_versions" {
+  description = <<-EOT
+    EKS-optimized AMI release per node type (cpu: AL2023_ARM_64_STANDARD, gpu: AL2023_x86_64_NVIDIA), so nodes only change
+    when this changes. Current release: aws ssm get-parameter --name
+    /aws/service/eks/optimized-ami/<kubernetes_version>/amazon-linux-2023/<arm64/standard|x86_64/nvidia>/recommended/release_version
+  EOT
+  type = object({
+    cpu = string
+    gpu = string
+  })
+  default = {
+    cpu = "1.37.4-20261220"
+    gpu = "1.37.4-20261220"
+  }
+  nullable = false
+
+  validation {
+    condition = alltrue([
+      for v in [var.ami_release_versions.cpu, var.ami_release_versions.gpu] :
+      can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+-[0-9]{8}$", v)) && startswith(v, "${var.kubernetes_version}.")
+    ])
+    error_message = "ami_release_versions must be AMI releases like 1.37.4-20261220 for kubernetes_version."
+  }
+}
+
 variable "vpc_id" {
   description = "ID of the VPC hosting the cluster (e.g. module.network.vpc_id)."
   type        = string
@@ -194,47 +249,11 @@ variable "node_groups" {
   }
 }
 
-variable "enable_bastion_host" {
-  description = "Create an SSM-only bastion host (no public IP, no inbound rules) in a private subnet with kubectl and helm installed. Its instance role is granted cluster-admin."
-  type        = bool
-  default     = true
-  nullable    = false
-}
-
-variable "bastion_instance_size" {
-  description = "T-shirt size of the bastion host: small (t4g.small) or medium (t4g.medium)."
-  type        = string
-  default     = "small"
-  nullable    = false
-
-  validation {
-    condition     = contains(["small", "medium"], var.bastion_instance_size)
-    error_message = "bastion_instance_size must be small or medium."
-  }
-}
-
-variable "bastion_helm_version" {
-  description = "Helm release installed on the bastion host (e.g. \"v4.3.3\")."
-  type        = string
-  default     = "v4.3.3"
-  nullable    = false
-
-  validation {
-    condition     = can(regex("^v[0-9]+\\.[0-9]+\\.[0-9]+$", var.bastion_helm_version))
-    error_message = "bastion_helm_version must look like v4.3.3."
-  }
-}
-
 variable "admin_principal_arns" {
-  description = "IAM role or user ARNs granted cluster-admin through EKS access entries. Required when enable_bastion_host is false, otherwise the cluster would have no administrators."
+  description = "IAM role or user ARNs granted cluster-admin through EKS access entries. Components with their own access entry (such as modules/bastion) are not listed here. With none of either, the cluster has no administrators."
   type        = list(string)
   default     = []
   nullable    = false
-
-  validation {
-    condition     = var.enable_bastion_host || length(var.admin_principal_arns) > 0
-    error_message = "admin_principal_arns must contain at least one IAM role or user ARN when enable_bastion_host is false; otherwise the cluster has no administrators."
-  }
 
   validation {
     condition = (
@@ -246,14 +265,14 @@ variable "admin_principal_arns" {
 }
 
 variable "enable_ecr_pull_through_cache" {
-  description = "Create an ECR pull-through cache rule for public.ecr.aws so nodes pull public images via the private ECR registry (and its VPC endpoints)."
+  description = "Let nodes use the account's ECR pull-through cache for public.ecr.aws (the rule itself lives in the account stack, account/): grants the node role permission to create cache repositories under ecr_pull_through_cache_prefix and import images into them."
   type        = bool
   default     = true
   nullable    = false
 }
 
 variable "ecr_pull_through_cache_prefix" {
-  description = "Repository prefix for the public.ecr.aws pull-through cache. Images are referenced as <account>.dkr.ecr.<region>.amazonaws.com/<prefix>/<namespace>/<image>:<tag>."
+  description = "Repository prefix of the account's public.ecr.aws pull-through cache rule (must match account/). Images are referenced as <account>.dkr.ecr.<region>.amazonaws.com/<prefix>/<namespace>/<image>:<tag>."
   type        = string
   default     = "ecr-public"
   nullable    = false
@@ -265,74 +284,20 @@ variable "ecr_pull_through_cache_prefix" {
 }
 
 variable "enable_network_observability" {
-  description = "Enable EKS Container Network Observability: installs the Network Flow Monitor agent on every node (GPU nodes included) and creates a scope and monitor, so pod-to-pod and pod-to-AWS traffic shows on the cluster's Observability > Network tab. Billed per monitored node and per metric while enabled."
+  description = "Enable EKS Container Network Observability: installs the Network Flow Monitor agent on every node (GPU nodes included) and creates a monitor for the cluster in the account's scope (network_flow_monitor_scope_arn), so pod-to-pod and pod-to-AWS traffic shows on the cluster's Observability > Network tab. Billed per monitored node and per metric while enabled."
   type        = bool
   default     = false
   nullable    = false
 }
 
-variable "enable_model_weights_from_s3" {
-  description = "Give model_weights_reader_namespace/model_weights_reader_service_account (the vLLM pods) read-only access to model weights in the existing bucket model_weights_bucket, limited to model_weights_prefix, through EKS Pod Identity."
-  type        = bool
-  default     = false
-  nullable    = false
-}
-
-variable "model_weights_bucket" {
-  description = "Name of the existing S3 bucket that holds the model weights. Required when enable_model_weights_from_s3 is true; the module does not create or change the bucket."
+variable "network_flow_monitor_scope_arn" {
+  description = "ARN of the account's Network Flow Monitor scope (created once per account and region in account/). Required when enable_network_observability is true."
   type        = string
   default     = null
 
   validation {
-    condition     = var.enable_model_weights_from_s3 ? can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.model_weights_bucket)) : true
-    error_message = "model_weights_bucket must be a valid S3 bucket name when enable_model_weights_from_s3 is true."
-  }
-}
-
-variable "model_weights_prefix" {
-  description = "Key prefix under which models are stored (e.g. \"models/\"). Read access is limited to this prefix; an empty string grants the whole bucket."
-  type        = string
-  default     = "models/"
-  nullable    = false
-
-  validation {
-    condition     = var.model_weights_prefix == "" || (endswith(var.model_weights_prefix, "/") && !startswith(var.model_weights_prefix, "/") && !strcontains(var.model_weights_prefix, "*"))
-    error_message = "model_weights_prefix must be empty or end with \"/\", must not start with \"/\" and must not contain \"*\"."
-  }
-}
-
-variable "model_weights_kms_key_arn" {
-  description = "ARN of the KMS key that encrypts the model bucket (SSE-KMS). Null when the bucket uses SSE-S3."
-  type        = string
-  default     = null
-
-  validation {
-    condition     = var.model_weights_kms_key_arn == null || can(regex("^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-f-]+$", var.model_weights_kms_key_arn))
-    error_message = "model_weights_kms_key_arn must be a KMS key ARN (arn:aws:kms:<region>:<account>:key/<id>)."
-  }
-}
-
-variable "model_weights_reader_namespace" {
-  description = "Kubernetes namespace of the service account that reads the models."
-  type        = string
-  default     = "inference"
-  nullable    = false
-
-  validation {
-    condition     = can(regex("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$", var.model_weights_reader_namespace))
-    error_message = "model_weights_reader_namespace must be a valid Kubernetes namespace name."
-  }
-}
-
-variable "model_weights_reader_service_account" {
-  description = "Kubernetes service account that reads the models."
-  type        = string
-  default     = "vllm"
-  nullable    = false
-
-  validation {
-    condition     = can(regex("^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$", var.model_weights_reader_service_account))
-    error_message = "model_weights_reader_service_account must be a valid Kubernetes service account name."
+    condition     = !var.enable_network_observability || can(regex("^arn:aws[a-z-]*:networkflowmonitor:[a-z0-9-]+:[0-9]{12}:scope/.+$", var.network_flow_monitor_scope_arn))
+    error_message = "network_flow_monitor_scope_arn must be a Network Flow Monitor scope ARN when enable_network_observability is true (see the account stack's network_flow_monitor_scope_arn output)."
   }
 }
 

@@ -1,8 +1,10 @@
 locals {
-  # Minimum set for an EKS cluster whose nodes have no internet egress (no NAT):
-  # image pulls (ecr + s3), node bootstrap (eks, ec2), pod IAM (sts for IRSA, eks-auth for Pod Identity),
-  # logging, load balancer / autoscaling controllers, and SSM (parameter lookups plus Session Manager access to
-  # instances such as the EKS bastion host, which needs ssm, ssmmessages and ec2messages).
+  # What the EKS cluster uses today, kept private so it does not depend on NAT: image pulls (ecr + s3), node
+  # bootstrap (eks, ec2), pod IAM (sts for IRSA, eks-auth for Pod Identity) and SSM (parameter lookups plus Session
+  # Manager access to the bastion host: ssm, ssmmessages, ec2messages).
+  # Not included until something in the cluster calls them: logs (no in-cluster log shipper yet),
+  # elasticloadbalancing and autoscaling (no load balancer controller or cluster autoscaler yet). Add them through
+  # vpc_endpoints when that changes.
   default_vpc_endpoint_services = [
     "s3",
     "ecr",
@@ -10,9 +12,6 @@ locals {
     "eks-auth",
     "ec2",
     "sts",
-    "logs",
-    "elasticloadbalancing",
-    "autoscaling",
     "ssm",
   ]
   aws_service_name_prefix = "com.amazonaws.${data.aws_region.current.region}."

@@ -109,34 +109,8 @@ run "default_private_cluster" {
   }
 
   assert {
-    condition = (
-      length(aws_instance.bastion) == 1 &&
-      aws_instance.bastion[0].instance_type == "t4g.small" &&
-      aws_instance.bastion[0].associate_public_ip_address == false &&
-      aws_instance.bastion[0].metadata_options[0].http_tokens == "required" &&
-      aws_instance.bastion[0].root_block_device[0].encrypted == true
-    )
-    error_message = "Bastion must be enabled by default as a private, IMDSv2-only, encrypted t4g.small."
-  }
-
-  assert {
-    condition     = length(aws_eks_access_entry.bastion) == 1 && length(aws_eks_access_policy_association.bastion) == 1 && length(aws_eks_access_entry.admin) == 0
-    error_message = "By default only the bastion role must have a cluster access entry."
-  }
-
-  assert {
-    condition     = aws_eks_access_policy_association.bastion[0].policy_arn == "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy" && aws_eks_access_policy_association.bastion[0].access_scope[0].type == "cluster"
-    error_message = "Bastion role must hold cluster-scoped AmazonEKSClusterAdminPolicy."
-  }
-
-  assert {
-    condition     = length(aws_vpc_security_group_ingress_rule.cluster_from_bastion) == 1 && aws_vpc_security_group_ingress_rule.cluster_from_bastion[0].from_port == 443
-    error_message = "Cluster security group must allow 443 from the bastion."
-  }
-
-  assert {
-    condition     = aws_ecr_pull_through_cache_rule.ecr_public[0].upstream_registry_url == "public.ecr.aws" && aws_ecr_pull_through_cache_rule.ecr_public[0].ecr_repository_prefix == "ecr-public"
-    error_message = "Pull-through cache rule for public.ecr.aws must be created by default."
+    condition     = length(aws_eks_access_entry.admin) == 0
+    error_message = "With no admin_principal_arns the module must create no access entries (components such as the bastion bring their own)."
   }
 
   assert {
@@ -152,6 +126,23 @@ run "default_private_cluster" {
   assert {
     condition     = toset(keys(aws_eks_addon.before_compute)) == toset(["vpc-cni", "kube-proxy", "eks-pod-identity-agent"]) && aws_eks_addon.coredns.addon_name == "coredns" && aws_eks_addon.ebs_csi.addon_name == "aws-ebs-csi-driver"
     error_message = "Core add-ons (vpc-cni, kube-proxy, pod identity agent, coredns, ebs csi) must be installed."
+  }
+
+  assert {
+    condition = alltrue(concat(
+      [for name, addon in aws_eks_addon.before_compute : addon.addon_version == var.addon_versions[name]],
+      [
+        aws_eks_addon.coredns.addon_version == "v1.14.7-eksbuild.42",
+        aws_eks_addon.ebs_csi.addon_version == "v1.70.0-eksbuild.1",
+        aws_eks_addon.before_compute["vpc-cni"].addon_version == "v1.23.3-eksbuild.2",
+      ]
+    ))
+    error_message = "Every add-on must be installed at its pinned version from addon_versions."
+  }
+
+  assert {
+    condition     = aws_eks_node_group.this["system"].release_version == "1.37.4-20261220"
+    error_message = "Node groups must use the pinned AMI release for their node type."
   }
 }
 
@@ -305,17 +296,11 @@ run "on_demand_takes_first_instance_type_only" {
   }
 }
 
-run "bastion_disabled_with_admin_principals" {
+run "admin_principals_get_access_entries" {
   command = plan
 
   variables {
-    enable_bastion_host  = false
     admin_principal_arns = ["arn:aws:iam::123456789012:role/platform-ci"]
-  }
-
-  assert {
-    condition     = length(aws_instance.bastion) == 0 && length(aws_iam_role.bastion) == 0 && length(aws_eks_access_entry.bastion) == 0
-    error_message = "No bastion resources may be created when enable_bastion_host is false."
   }
 
   assert {
@@ -327,29 +312,18 @@ run "bastion_disabled_with_admin_principals" {
     condition     = aws_eks_access_policy_association.admin["arn:aws:iam::123456789012:role/platform-ci"].policy_arn == "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
     error_message = "admin_principal_arns must be associated with AmazonEKSClusterAdminPolicy."
   }
-
-  assert {
-    condition     = output.bastion_instance_id == null && output.bastion_ssm_command == null
-    error_message = "Bastion outputs must be null when the bastion is disabled."
-  }
 }
 
-run "medium_bastion_and_no_pull_through_cache" {
+run "no_pull_through_cache" {
   command = plan
 
   variables {
-    bastion_instance_size         = "medium"
     enable_ecr_pull_through_cache = false
   }
 
   assert {
-    condition     = aws_instance.bastion[0].instance_type == "t4g.medium"
-    error_message = "bastion_instance_size = medium must map to t4g.medium."
-  }
-
-  assert {
-    condition     = length(aws_ecr_pull_through_cache_rule.ecr_public) == 0 && length(aws_iam_role_policy.node_pull_through_cache) == 0 && output.ecr_pull_through_cache_registry == null
-    error_message = "Disabling the pull-through cache must remove the rule, node permissions and output."
+    condition     = length(aws_iam_role_policy.node_pull_through_cache) == 0 && output.ecr_pull_through_cache_registry == null
+    error_message = "Disabling the pull-through cache must remove the node permissions and the output."
   }
 }
 
@@ -394,16 +368,6 @@ run "reject_logging_enabled_without_log_types" {
   }
 
   expect_failures = [var.cluster_log_types]
-}
-
-run "reject_bastion_disabled_without_admins" {
-  command = plan
-
-  variables {
-    enable_bastion_host = false
-  }
-
-  expect_failures = [var.admin_principal_arns]
 }
 
 run "reject_sts_session_arn_as_admin" {
@@ -492,7 +456,6 @@ run "network_observability_disabled_by_default" {
   assert {
     condition = (
       length(aws_eks_addon.network_flow_monitor) == 0 &&
-      length(aws_networkflowmonitor_scope.this) == 0 &&
       length(aws_networkflowmonitor_monitor.this) == 0 &&
       length(aws_iam_role.network_flow_monitor) == 0
     )
@@ -509,7 +472,8 @@ run "network_observability_enabled" {
   command = plan
 
   variables {
-    enable_network_observability = true
+    enable_network_observability   = true
+    network_flow_monitor_scope_arn = "arn:aws:networkflowmonitor:eu-north-1:123456789012:scope/0a1b2c3d-1111-2222-3333-444455556666"
   }
 
   assert {
@@ -536,11 +500,13 @@ run "network_observability_enabled" {
   }
 
   assert {
-    condition = (
-      one(one(one(aws_networkflowmonitor_scope.this[0].target).target_identifier).target_id).account_id == "123456789012" &&
-      one(aws_networkflowmonitor_scope.this[0].target).region == "eu-north-1"
-    )
-    error_message = "The scope must cover this account in the cluster's region."
+    condition     = aws_networkflowmonitor_monitor.this[0].scope_arn == var.network_flow_monitor_scope_arn
+    error_message = "The monitor must be created in the account's scope from account/."
+  }
+
+  assert {
+    condition     = aws_eks_addon.network_flow_monitor[0].addon_version == "v1.1.9-eksbuild.3"
+    error_message = "The agent add-on must use its pinned version."
   }
 
   assert {
@@ -562,131 +528,49 @@ run "network_observability_enabled" {
   }
 }
 
-run "model_weights_disabled_by_default" {
-  command = plan
-
-  assert {
-    condition     = length(aws_iam_role.model_weights_reader) == 0 && length(aws_eks_pod_identity_association.model_weights_reader) == 0
-    error_message = "No model weights reader resources may be created unless enable_model_weights_from_s3 is true."
-  }
-
-  assert {
-    condition     = output.model_weights_s3_uri == null
-    error_message = "model_weights_s3_uri must be null when reading model weights from S3 is disabled."
-  }
-}
-
-run "model_weights_binds_vllm_to_models_prefix" {
+run "reject_network_observability_without_scope" {
   command = plan
 
   variables {
-    enable_model_weights_from_s3 = true
-    model_weights_bucket         = "example-models"
+    enable_network_observability = true
   }
 
-  assert {
-    condition = (
-      aws_eks_pod_identity_association.model_weights_reader[0].cluster_name == "inference-test" &&
-      aws_eks_pod_identity_association.model_weights_reader[0].namespace == "inference" &&
-      aws_eks_pod_identity_association.model_weights_reader[0].service_account == "vllm"
-    )
-    error_message = "The model role must be bound to inference/vllm on this cluster."
-  }
-
-  assert {
-    condition = anytrue([
-      for s in data.aws_iam_policy_document.model_weights_reader[0].statement :
-      s.actions == toset(["s3:GetObject"]) && s.resources == toset(["arn:aws:s3:::example-models/models/*"])
-    ])
-    error_message = "GetObject must be limited to objects under the models/ prefix."
-  }
-
-  assert {
-    condition = anytrue([
-      for s in data.aws_iam_policy_document.model_weights_reader[0].statement :
-      s.actions == toset(["s3:ListBucket"]) && anytrue([
-        for c in s.condition : c.variable == "s3:prefix" && c.values == tolist(["models/", "models/*"])
-      ])
-    ])
-    error_message = "ListBucket must be limited to the models/ prefix."
-  }
-
-  assert {
-    condition = alltrue([
-      for s in data.aws_iam_policy_document.model_weights_reader[0].statement :
-      length(setsubtract(s.actions, ["s3:GetObject", "s3:ListBucket"])) == 0
-    ])
-    error_message = "The model role must be read-only and have no KMS statement when model_weights_kms_key_arn is null."
-  }
-
-  assert {
-    condition = anytrue([
-      for c in data.aws_iam_policy_document.model_weights_reader_assume_role[0].statement[0].condition :
-      c.variable == "aws:SourceAccount" && c.values == tolist(["123456789012"])
-    ])
-    error_message = "Only EKS Pod Identity in this account may assume the model role."
-  }
-
-  assert {
-    condition     = output.model_weights_s3_uri == "s3://example-models/models/"
-    error_message = "model_weights_s3_uri must point at the models prefix."
-  }
+  expect_failures = [var.network_flow_monitor_scope_arn]
 }
 
-run "model_weights_sse_kms_bucket_gets_decrypt" {
+run "reject_ami_release_for_another_kubernetes_version" {
   command = plan
 
   variables {
-    enable_model_weights_from_s3 = true
-    model_weights_bucket         = "example-models"
-    model_weights_kms_key_arn    = "arn:aws:kms:eu-north-1:123456789012:key/0f8f5a0e-1111-2222-3333-444455556666"
+    ami_release_versions = { cpu = "1.36.9-20261220", gpu = "1.37.4-20261220" }
   }
 
-  assert {
-    condition = anytrue([
-      for s in data.aws_iam_policy_document.model_weights_reader[0].statement :
-      s.actions == toset(["kms:Decrypt"]) && s.resources == toset([var.model_weights_kms_key_arn]) && anytrue([
-        for c in s.condition : c.variable == "kms:ViaService" && c.values == tolist(["s3.eu-north-1.amazonaws.com"])
-      ])
-    ])
-    error_message = "kms:Decrypt must be granted on the bucket key, only through S3."
-  }
+  expect_failures = [var.ami_release_versions]
 }
 
-run "model_weights_empty_prefix_reads_whole_bucket" {
+run "reject_kube_proxy_for_another_kubernetes_version" {
   command = plan
 
   variables {
-    enable_model_weights_from_s3 = true
-    model_weights_bucket         = "example-models"
-    model_weights_prefix         = ""
+    addon_versions = {
+      "vpc-cni"                           = "v1.23.3-eksbuild.2"
+      "kube-proxy"                        = "v1.36.5-eksbuild.1"
+      "eks-pod-identity-agent"            = "v1.4.1-eksbuild.3"
+      "coredns"                           = "v1.14.7-eksbuild.42"
+      "aws-ebs-csi-driver"                = "v1.70.0-eksbuild.1"
+      "aws-network-flow-monitoring-agent" = "v1.1.9-eksbuild.3"
+    }
   }
 
-  assert {
-    condition = anytrue([
-      for s in data.aws_iam_policy_document.model_weights_reader[0].statement :
-      s.actions == toset(["s3:GetObject"]) && s.resources == toset(["arn:aws:s3:::example-models/*"])
-    ])
-    error_message = "An empty prefix must grant every object in the bucket."
-  }
+  expect_failures = [var.addon_versions]
 }
 
-run "reject_model_weights_without_bucket" {
+run "reject_missing_addon_version" {
   command = plan
 
   variables {
-    enable_model_weights_from_s3 = true
+    addon_versions = { "vpc-cni" = "v1.23.3-eksbuild.2" }
   }
 
-  expect_failures = [var.model_weights_bucket]
-}
-
-run "reject_model_weights_prefix_without_trailing_slash" {
-  command = plan
-
-  variables {
-    model_weights_prefix = "models"
-  }
-
-  expect_failures = [var.model_weights_prefix]
+  expect_failures = [var.addon_versions]
 }
