@@ -257,6 +257,29 @@ run "explicit_cidr_overrides_apply" {
   }
 }
 
+run "exclude_availability_zones_by_id" {
+  command = plan
+
+  variables {
+    excluded_availability_zone_ids = ["use1-az3"]
+  }
+
+  assert {
+    condition     = data.aws_availability_zones.available[0].exclude_zone_ids == toset(["use1-az3"])
+    error_message = "Excluded zones must be filtered by zone ID, which is the same in every account."
+  }
+}
+
+run "reject_zone_name_as_excluded_zone_id" {
+  command = plan
+
+  variables {
+    excluded_availability_zone_ids = ["us-east-1e"]
+  }
+
+  expect_failures = [var.excluded_availability_zone_ids]
+}
+
 run "reject_invalid_project" {
   command = plan
 

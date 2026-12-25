@@ -1,4 +1,4 @@
-# Prefer On-Demand GPU nodes (the always-on baseline); Spot node groups only add burst capacity.
+# Prefer On-Demand GPU nodes (the always-on baseline) over any Spot GPU nodes that are also present.
 - op: add
   path: /spec/template/spec/affinity/nodeAffinity
   value:

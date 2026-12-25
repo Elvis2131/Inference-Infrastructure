@@ -5,13 +5,18 @@ aws_region  = "us-east-1"
 project     = "inference-dev"
 environment = "dev"
 
+# Same bucket as backend.hcl; dev reads account/terraform.tfstate from it.
+state_bucket = "<your-state-bucket>"
+
 additional_tags = [
   { Owner = "ml-platform" },
   { CostCenter = "ai-inference" }
 ]
 
 # --- Network (module.network) ---
-network_allowed_availability_zone_suffixes = ["a", "b", "c", "d", "f"] # no us-east-1e: unsupported by EKS, no g6
+network_allowed_availability_zone_suffixes = ["a", "b", "c", "d", "e", "f"]
+# Exclude by zone ID, not by letter: letters map to different zones in each account. EKS does not support use1-az3.
+network_excluded_availability_zone_ids = ["use1-az3"]
 
 # --- EKS (module.eks) ---
 
@@ -49,10 +54,11 @@ model_access_bucket = "<your-model-bucket>"
 # model_access_kms_key_arn = "arn:aws:kms:us-east-1:<account-id>:key/<key-id>"
 
 # --- Prod reference (no prod environment yet) ---
-# Prod GPUs: an On-Demand baseline that is always there, plus Spot for burst. Pair with the prod Kustomize overlay,
-# which prefers On-Demand nodes and keeps a PodDisruptionBudget.
+# Prod GPUs: an always-on On-Demand baseline, one node per zone for the two vLLM replicas. Pair with the prod
+# Kustomize overlay, which prefers On-Demand nodes and keeps a PodDisruptionBudget.
 # eks_node_groups = {
 #   system       = { type = "cpu", size = "medium", min = 2, max = 4, desired = 2 }
 #   gpu-baseline = { type = "gpu", size = "small", capacity_type = "ON_DEMAND", per_az = true, min = 1, max = 1, desired = 1 }
-#   gpu-burst    = { type = "gpu", size = "small", capacity_type = "SPOT", min = 0, max = 4, desired = 0 }
 # }
+# No Spot burst group: nothing in this repo scales node groups on demand (no Cluster Autoscaler or Karpenter, no HPA),
+# so a group with desired = 0 would never get a node. Add burst capacity together with an autoscaler.

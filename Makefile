@@ -60,11 +60,11 @@ test-bdd:
 test-scripts:
 	modules/bastion/tests/test_user_data.sh
 	@if command -v shellcheck >/dev/null; then \
-		shellcheck k8s/deploy.sh k8s/upload-model.sh; \
+		shellcheck k8s/deploy.sh k8s/upload-model.sh account/create-state-bucket.sh; \
 	elif [ "$$CI" = "true" ]; then \
 		echo "shellcheck is required in CI" >&2; exit 1; \
 	else \
-		echo "k8s scripts: shellcheck not installed, not linted"; \
+		echo "scripts: shellcheck not installed, not linted"; \
 	fi
 
 # Render every overlay and schema-validate it with kubeconform (required in CI; skipped locally if missing).

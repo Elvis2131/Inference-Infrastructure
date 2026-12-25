@@ -11,6 +11,12 @@ data "aws_caller_identity" "current" {}
 
 data "aws_partition" "current" {}
 
+# The bucket must be in the cluster's region: the VPC's S3 gateway endpoint only covers its own region, so weights from
+# a bucket elsewhere would stream through the NAT gateway (and pay cross-region transfer).
+data "aws_s3_bucket" "this" {
+  bucket = var.bucket
+}
+
 locals {
   region     = data.aws_region.current.region
   account_id = data.aws_caller_identity.current.account_id
@@ -110,4 +116,11 @@ resource "aws_eks_pod_identity_association" "this" {
   role_arn        = aws_iam_role.this.arn
 
   tags = local.default_tags
+
+  lifecycle {
+    precondition {
+      condition     = data.aws_s3_bucket.this.bucket_region == local.region
+      error_message = "Model bucket ${var.bucket} is in ${data.aws_s3_bucket.this.bucket_region}, but the cluster is in ${local.region}. Use a bucket in ${local.region}: the S3 gateway endpoint only covers its own region, so weights would otherwise stream through the NAT gateway."
+    }
+  }
 }

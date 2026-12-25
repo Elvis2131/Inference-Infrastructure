@@ -23,9 +23,10 @@ k8s/
 ## Design
 
 - **Images go through the ECR pull-through cache.**
-  - The vLLM image is referenced as `<account>.dkr.ecr.<region>.amazonaws.com/ecr-public/deep-learning-containers/vllm:<tag>`, so nodes pull it from the account's private registry over the VPC endpoints.
+  - The vLLM image is referenced as `<account>.dkr.ecr.<region>.amazonaws.com/ecr-public/deep-learning-containers/vllm:<tag>`, so nodes pull it from the account's private registry rather than from the internet.
+  - How the pull travels depends on the environment's VPC endpoints. In dev, which has no interface endpoints, the ECR API calls (auth and manifests) go through the NAT gateway, and the image layers come from S3 through the free S3 gateway endpoint, which keeps the large transfer off NAT data charges. With the `ecr.api` and `ecr.dkr` interface endpoints (`enable_default_vpc_endpoints`, meant for prod), the whole pull stays inside the VPC.
   - The manifests hold the placeholder `ACCOUNT_ID.dkr.ecr.<region>.amazonaws.com`, which `deploy.sh` replaces at deploy time. No account ID is committed, because the repo is public.
-  - The image is pinned by tag and digest (`<tag>@sha256:...`). The kubelet pulls by digest, so a re-pushed tag can never change what runs. Renovate proposes bumps as PRs.
+  - The image is pinned by tag and digest (`<tag>@sha256:...`). The kubelet pulls by digest, so a re-pushed tag can never change what runs. Renovate proposes bumps as PRs. It can't look up the `ACCOUNT_ID` placeholder registry, so [`renovate.json`](../renovate.json) maps it to `public.ecr.aws` (`registryAliases`); the cache serves the same digest as the upstream image.
 - **The device plugin is the one exception.** It's published only on `nvcr.io`, which the pull-through cache can't proxy, so nodes pull it through the NAT gateway. It is also pinned by tag and digest. It needs root and a `hostPath` mount to register GPUs with the kubelet, so its namespace is `privileged` and holds nothing else. Its Trivy exceptions are scoped to that one file in [`.trivyignore.yaml`](../.trivyignore.yaml).
 - **Model weights stream from S3.**
   - vLLM serves `s3://<bucket>/models/Qwen2.5-1.5B-Instruct/<commit-sha>` with `--load-format=runai_streamer`. The Run:ai Model Streamer reads the safetensors in parallel and copies them straight into GPU memory, without writing them to disk.
@@ -45,7 +46,7 @@ k8s/
   - vLLM selects `node-type=gpu` and tolerates the `nvidia.com/gpu` taint.
   - Each pod takes its node's only GPU, so pods always land on different nodes.
   - **Dev** runs 1 replica on a single Spot GPU node group (`per_az = false`), with no PodDisruptionBudget. With one replica, a PDB would only block node drains and Spot rebalancing.
-  - **Prod** runs 2 replicas. A preferred `podAntiAffinity` on `topology.kubernetes.io/zone` spreads them across zones. A preferred node affinity on `eks.amazonaws.com/capacityType=ON_DEMAND` keeps them on the On-Demand GPU baseline, with Spot node groups as burst capacity. A `PodDisruptionBudget` (`minAvailable: 1`) keeps one pod serving during drains and node group upgrades.
+  - **Prod** runs 2 replicas. A preferred `podAntiAffinity` on `topology.kubernetes.io/zone` spreads them across zones. A preferred node affinity on `eks.amazonaws.com/capacityType=ON_DEMAND` keeps them on the On-Demand GPU baseline when Spot GPU nodes are also present. There is no Spot burst group: nothing in the repo scales node groups on demand yet (no Cluster Autoscaler or Karpenter), so burst capacity has to come with an autoscaler. A `PodDisruptionBudget` (`minAvailable: 1`) keeps one pod serving during drains and node group upgrades.
   - Rollouts use `RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 1`: pods are replaced one at a time, and no extra GPU is needed.
   - The startup probe allows 15 minutes for the image pull (about 10 GB), streaming the weights and warm-up.
 

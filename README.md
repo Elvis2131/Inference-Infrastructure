@@ -29,10 +29,12 @@ Each module has `versions.tf`, `variables.tf`, `main.tf`, `outputs.tf`, a `READM
 
 | Stack | State | Holds |
 | --- | --- | --- |
-| [`account/`](account/README.md) | its own | Resources that exist once per account and region, shared by every cluster: the ECR pull-through cache rule, the Network Flow Monitor scope and the AWS Budget with alerts. Apply it first. |
-| [`environments/dev`](environments/dev/README.md) | its own | One environment: network, EKS cluster, bastion and model access. Reads `account/` outputs through `terraform_remote_state`. |
+| [`account/`](account/README.md) | S3: `account/terraform.tfstate` | Resources that exist once per account and region, shared by every cluster: the ECR pull-through cache rule, the Network Flow Monitor scope and the AWS Budget with alerts. Apply it first. |
+| [`environments/dev`](environments/dev/README.md) | S3: `environments/dev/terraform.tfstate` | One environment: network, EKS cluster, bastion and model access. Reads `account/` outputs through `terraform_remote_state`. |
 
-Root stacks commit their `.terraform.lock.hcl`; CI initialises them with `-lockfile=readonly`, so a provider upgrade only arrives through a reviewed change. Resources moved between modules use `moved` blocks; resources moved to another state use `removed` blocks plus `terraform import` (see [`environments/dev/moves.tf`](environments/dev/moves.tf)).
+State lives in one S3 bucket per account, created once with [`account/create-state-bucket.sh`](account/create-state-bucket.sh) (versioned, encrypted, TLS only). Each stack has its own key and uses S3 native locking (`use_lockfile = true`, Terraform 1.11+), so no DynamoDB table is needed. The backend is a partial configuration: each stack's git-ignored `backend.hcl` (from `backend.hcl.example`) supplies the bucket, key and region, and `terraform init -backend-config=backend.hcl` loads it.
+
+Root stacks commit their `.terraform.lock.hcl`; CI initialises them with `-lockfile=readonly` and `-backend=false`, so a provider upgrade only arrives through a reviewed change and CI never touches state. Resources moved between modules use `moved` blocks.
 
 ## Modules
 

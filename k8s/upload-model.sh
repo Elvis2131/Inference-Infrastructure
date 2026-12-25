@@ -109,7 +109,10 @@ create_bucket() {
 }
 
 if s3api head-bucket --bucket "$bucket" --expected-bucket-owner "$account" >/dev/null 2>&1; then
-  log "Bucket s3://$bucket exists in this account; leaving its settings unchanged"
+  bucket_region=$(s3api get-bucket-location --bucket "$bucket" --expected-bucket-owner "$account" --query LocationConstraint --output text)
+  case "$bucket_region" in None | null | "") bucket_region="us-east-1" ;; EU) bucket_region="eu-west-1" ;; esac
+  [ "$bucket_region" = "$region" ] || die "bucket $bucket is in $bucket_region, not $region: use a bucket in the cluster's region (the S3 gateway endpoint only covers its own region)"
+  log "Bucket s3://$bucket exists in this account in $region; leaving its settings unchanged"
 else
   head_error=$(s3api head-bucket --bucket "$bucket" 2>&1 >/dev/null || true)
   case "$head_error" in

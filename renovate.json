@@ -48,6 +48,9 @@
       "pinDigests": true
     }
   ],
+  "registryAliases": {
+    "ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/ecr-public": "public.ecr.aws"
+  },
   "kubernetes": {
     "managerFilePatterns": [
       "/^k8s/.+\\.ya?ml$/"

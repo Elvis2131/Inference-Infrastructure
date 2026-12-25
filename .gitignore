@@ -3,6 +3,7 @@
 *.tfstate.*
 *.tfvars
 !*.tfvars.example
+backend.hcl
 # Reusable modules leave provider selection to their callers; root stacks commit their lock file
 # (CI runs init with -lockfile=readonly).
 .terraform.lock.hcl

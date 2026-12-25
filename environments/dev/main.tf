@@ -1,15 +1,17 @@
 ################################################################################
 # Dev environment. Choices that are fixed for dev are written here; variables.tf holds only what differs between
-# accounts or deployments (region, naming, node groups, cost toggles, admins and the model bucket).
+# accounts or deployments (region, state bucket, naming, AZs, node groups, cost toggles, admins and the model bucket).
 ################################################################################
 
 # Account-wide resources (ECR pull-through cache rule, Network Flow Monitor scope, budget) live in account/, with their
-# own state. Apply account/ first; this stack reads its outputs.
+# own state in the shared S3 state bucket. Apply account/ first; this stack reads its outputs.
 data "terraform_remote_state" "account" {
-  backend = "local"
+  backend = "s3"
 
   config = {
-    path = "${path.module}/../../account/terraform.tfstate"
+    bucket = var.state_bucket
+    key    = "account/terraform.tfstate"
+    region = coalesce(var.state_bucket_region, var.aws_region)
   }
 }
 
@@ -27,8 +29,10 @@ module "network" {
   public_subnet_count  = 2
   private_subnet_count = 2
 
-  # Availability zones are auto-selected from the allowed suffixes (which depend on the region).
+  # Availability zones are auto-selected from the allowed suffixes, minus the excluded zone IDs (both depend on the
+  # region). Exclusions use zone IDs because zone letters map to different physical zones in each account.
   allowed_availability_zone_suffixes = var.network_allowed_availability_zone_suffixes
+  excluded_availability_zone_ids     = var.network_excluded_availability_zone_ids
 
   # One NAT gateway: nodes need it for nvcr.io and the bastion's downloads, and through it they reach every AWS API.
   enable_nat_gateway      = true
